@@ -1166,6 +1166,8 @@
     ], event);
   }
 
+  const geminiPointPlain = (event) => geminiPoint(event).slice(0, 2);
+
   function flushGemini() {
     geminiFlushFrame = 0;
     if (!geminiCurrent || !geminiPending.length) return;
@@ -1193,11 +1195,16 @@
     }
     if (event.pointerType === "pen") geminiTouches.clear();
     if (event.pointerType === "mouse" && event.button !== 0) return;
-    if (geminiCurrent) return;
+    if (geminiCurrent || rub) return;
     event.preventDefault();
     try { geminiCanvas.setPointerCapture(event.pointerId); } catch {}
     geminiPointer = event.pointerId;
-    const eraser = tool === "eraser";
+    if (tool === "eraser") {
+      lastBoard = "gemini";
+      startRub("gemini", geminiPointPlain(event));
+      return;
+    }
+    const eraser = false;
     const marker = tool === "marker";
     const sim = marker || event.pointerType !== "pen";
     geminiCurrent = {
@@ -1242,6 +1249,7 @@
       el.geminiBoard.scrollLeft -= dx / geminiScale / geminiTouches.size;
       return;
     }
+    if (moveRub("gemini", event, geminiPointPlain)) return;
     if (!geminiCurrent || event.pointerId !== geminiPointer || geminiCurrent.clean) return;
     const samples = event.getCoalescedEvents?.() || [event];
     for (const sample of samples.length ? samples : [event]) {
@@ -1266,6 +1274,7 @@
       return;
     }
     if (event.pointerType === "pen") notePen();
+    if (endRub("gemini", event)) return;
     if (!geminiCurrent || event.pointerId !== geminiPointer) return;
     holdGemini?.stop();
     if (geminiFlushFrame) cancelAnimationFrame(geminiFlushFrame);
@@ -1727,7 +1736,7 @@
     }
     if (event.pointerType === "touch") {
       // Fingers never draw while the Pencil is writing, or just was: that's a palm.
-      if (current?.pen || lasso.path || area.pointer !== null || isPalm(event)) return;
+      if (current?.pen || rub?.pen || lasso.path || area.pointer !== null || isPalm(event)) return;
       if (settings.finger === "move" || touches.size) {
         startPan(event);
         return;
@@ -1735,7 +1744,7 @@
     }
     if (event.pointerType === "pen") touches.clear(); // the Pencil wins over a resting hand
     if (event.pointerType === "mouse" && event.button !== 0) return;
-    if (current || lasso.path || area.pointer !== null) return;
+    if (current || rub || lasso.path || area.pointer !== null) return;
     event.preventDefault();
     closeTidy();
     try { el.canvas.setPointerCapture(event.pointerId); } catch {}
@@ -1757,8 +1766,13 @@
       lasso.path = [pointFrom(event).slice(0, 2)];
       return;
     }
+    if (tool === "eraser") {
+      lastBoard = "mine";
+      startRub("mine", pointFrom(event).slice(0, 2), event);
+      return;
+    }
     pointerId = event.pointerId;
-    const eraser = tool === "eraser";
+    const eraser = false;
     const marker = tool === "marker";
     const { width, height } = el.stage.getBoundingClientRect();
     const sim = marker || event.pointerType !== "pen";
@@ -1817,6 +1831,7 @@
       schedulePaint();
       return;
     }
+    if (moveRub("mine", event, (sample) => pointFrom(sample).slice(0, 2))) return;
     if (!current || event.pointerId !== pointerId || current.clean) return;
     const samples = event.getCoalescedEvents?.() || [event];
     for (const sample of samples.length ? samples : [event]) {
@@ -1841,6 +1856,7 @@
       finishLasso();
       return;
     }
+    if (endRub("mine", event)) return;
     if (!current || event.pointerId !== pointerId) return;
     holdStill?.stop();
     if (flushFrame) cancelAnimationFrame(flushFrame);
@@ -2783,7 +2799,7 @@
     glow.style.opacity = String(marker ? 0.35 : eraser ? 1 : HOVER_OPACITY);
   }
   el.canvas.addEventListener("pointermove", (event) => {
-    if (!fxOn("hover") || event.pointerType !== "pen") return;
+    if (!fxOn("hover") || event.pointerType !== "pen" || rub) return;
     hoverAt = event.buttons === 0 ? [event.clientX, event.clientY] : null;
     if (!hoverFrame) hoverFrame = requestAnimationFrame(showHover);
   }, { passive: true });
@@ -3391,6 +3407,59 @@
     hits.forEach((hit) => board.remove(hit.id));
     record(name, before, []);
     return true; // no toast: undo is on the rail, and a note for every wipe just gets in the way
+  }
+
+  // ---------------------------------------------------------------------------
+  // The eraser takes off each whole stroke it touches. One drag is one step, so one Undo brings it all back.
+  // ---------------------------------------------------------------------------
+  let rub = null; // { name, id, pen, last, order, items }
+
+  function startRub(name, point, event) {
+    const list = boards[name].list;
+    // Where each stroke sat when the drag began, so Undo puts every one back in its own place.
+    rub = { name, id: name === "gemini" ? geminiPointer : event.pointerId, pen: event?.pointerType === "pen", last: point, order: new Map(list.map((stroke, i) => [stroke.id, i])), items: [] };
+    rubAlong([point], true);
+    showRubber(event);
+  }
+
+  function rubAlong(path, tap = false) {
+    const board = boards[rub.name];
+    const list = board.list.filter((stroke) => !live.has(stroke.id));
+    const hits = Ink()?.rubbed(path, settings.eraser / 2, list, tap) || [];
+    for (const hit of hits) {
+      rub.items.push({ s: copyStroke(hit), i: rub.order.get(hit.id) ?? board.list.indexOf(hit) });
+      board.remove(hit.id);
+    }
+    if (hits.length) updateButtons();
+  }
+
+  function moveRub(name, event, toPoint) {
+    if (!rub || rub.name !== name || event.pointerId !== rub.id) return false;
+    const samples = event.getCoalescedEvents?.() || [event];
+    const path = [rub.last];
+    for (const sample of samples.length ? samples : [event]) path.push(toPoint(sample));
+    rub.last = path[path.length - 1];
+    rubAlong(path);
+    showRubber(event);
+    return true;
+  }
+
+  function endRub(name, event) {
+    if (!rub || rub.name !== name || event.pointerId !== rub.id) return false;
+    const { items } = rub;
+    rub = null;
+    if (name === "gemini") { geminiPointer = null; layoutGeminiInk(); }
+    if (items.length) record(name, items.sort((a, b) => a.i - b.i), []);
+    showRubber(null);
+    updateButtons();
+    return true;
+  }
+
+  // The eraser's outline follows it while it rubs (the same ring as Pencil hover).
+  function showRubber(event) {
+    if (!fxOn("hover") || (event && rub?.name !== "mine")) return;
+    hoverAt = event && rub ? [event.clientX, event.clientY] : null;
+    if (!hoverFrame) hoverFrame = requestAnimationFrame(showHover);
   }
 
   // ---------------------------------------------------------------------------

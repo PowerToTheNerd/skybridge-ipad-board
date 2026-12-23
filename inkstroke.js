@@ -984,6 +984,44 @@
     });
   }
 
+  // The stroke eraser: the strokes in `list` that a round eraser of `radius` touches as it moves along
+  // `path` (the newest pointer positions). `tap` is the eraser first touching down: only then, with no
+  // line under it, does it take a paint-bucket fill, so rubbing out writing over a fill leaves the fill.
+  // Photos and pinned problems are left alone, and so is ink an old area eraser had already rubbed away.
+  function rubbed(path, radius, list, tap = false) {
+    if (!path.length) return [];
+    const segments = path.length > 1 ? path.slice(1).map((point, i) => [path[i], point]) : [[path[0], path[0]]];
+    const [x0, y0, x1, y1] = bounds(path, radius);
+    const near = (point, reach) => segments.some(([a, b]) => segmentDistance(point, a, b) <= reach);
+    const rubbers = list.map((stroke, i) => (stroke.eraser && stroke.points.length ? { i, width: stroke.width, points: stroke.points } : null)).filter(Boolean);
+    const gone = (point, after) => rubbers.some(({ i, width, points }) => i > after
+      && (points.length > 1 ? points.slice(1).some((b, k) => segmentDistance(point, points[k], b) <= width / 2) : segmentDistance(point, points[0], points[0]) <= width / 2));
+    const fills = [];
+    const hits = list.filter((stroke, index) => {
+      if (stroke.eraser || stroke.img || stroke.pin || !stroke.points.length) return false;
+      const reach = radius + (stroke.text || stroke.rich || stroke.area ? 0 : (stroke.width || 0) / 2);
+      const box = bounds(stroke.points, reach);
+      if (box[0] > x1 + radius || box[2] < x0 - radius || box[1] > y1 + radius || box[3] < y0 - radius) return false;
+      if (stroke.area) {
+        if (tap && inside(path[0], stroke.points)) fills.push(stroke);
+        return false;
+      }
+      if (stroke.text || stroke.rich) {
+        // Typed text is its box, not the line between the box's two corners.
+        const [left, top, right, bottom] = bounds(stroke.points, radius);
+        return resample(path.length > 1 ? path : [path[0], path[0]], 4).some(([x, y]) => x >= left && x <= right && y >= top && y <= bottom);
+      }
+      const dense = resample(stroke.points.length > 1 ? stroke.points : [stroke.points[0], stroke.points[0]], 3);
+      dense.push(stroke.points[stroke.points.length - 1]); // resample stops short of the far end
+      const eraserLine = resample(path.length > 1 ? path : [path[0], path[0]], 3);
+      eraserLine.push(path[path.length - 1]);
+      // Both ways round, so a quick flick across a line can't slip between the samples.
+      return dense.some((point) => near(point, reach) && !gone(point, index))
+        || eraserLine.some((point) => stroke.points.some((b, k) => k && segmentDistance(point, stroke.points[k - 1], b) <= reach && !gone(point, index)));
+    });
+    return hits.length || !fills.length ? hits : [fills[fills.length - 1]];
+  }
+
   // Even-odd test: is the point inside the polygon?
   function inside(point, polygon) {
     let on = false;
@@ -995,5 +1033,5 @@
     return on;
   }
 
-  window.SkybridgeInk = { fill, snap, snapKind, regionAt, hold, PALETTE, colorOn, penColorOn, paperOf, isHex, layered, scribble, crossed, inside, bounds, NIBS, setSmoothing, tidy, DEFAULT_SMOOTHING };
+  window.SkybridgeInk = { fill, snap, snapKind, regionAt, hold, PALETTE, colorOn, penColorOn, paperOf, isHex, layered, scribble, crossed, rubbed, inside, bounds, NIBS, setSmoothing, tidy, DEFAULT_SMOOTHING };
 })();
