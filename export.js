@@ -25,11 +25,14 @@
     lumen: document.getElementById("exportLumenBtn"),
     openDrawing: document.getElementById("openDrawingBtn"),
     drawingFile: document.getElementById("drawingFile"),
-    note: document.getElementById("exportNote"),
+    toLumen: document.getElementById("toLumenBtn"),
+    name: document.getElementById("sendName"),
+    nameInput: document.getElementById("sendNameInput"),
+    rename: document.getElementById("sendRename"),
+    preview: document.getElementById("sendPreview"),
     pick: document.getElementById("lumenPick"),
     suggest: document.getElementById("lumenSuggest"),
     folders: document.getElementById("lumenFolders"),
-    pickCancel: document.getElementById("lumenPickCancel"),
   };
 
   function makeCanvas(width, height) {
@@ -482,90 +485,183 @@
     return out.toDataURL("image/png").split(",")[1];
   }
 
-  // Lists Lumen's folders with Gemini's pick first once it answers. Resolves with the
-  // chosen path ("" for no folder, Lumen's Skybridge folder) and Gemini's name and tags
-  // for the page if they came in time, or with null when cancelled.
-  function chooseFolder(folders, drawing, canvas) {
-    const AI = window.SkybridgeAI;
-    let suggested = "";
-    let labels = null;
-    const draw = () => {
-      const order = suggested ? [suggested, ...folders.filter((path) => path !== suggested)] : folders;
-      el.folders.replaceChildren(
-        ...[...order, ""].map((path) => {
-          const button = document.createElement("button");
-          button.type = "button";
-          button.className = `tool wide${path && path === suggested ? " suggested" : ""}`;
-          button.dataset.folder = path;
-          button.setAttribute("role", "listitem");
-          button.textContent = path ? path.split("/").join(" › ") : "No folder (Skybridge)";
-          if (path && path === suggested) {
-            const tag = document.createElement("small");
-            tag.textContent = "Suggested";
-            button.append(tag);
-          }
-          return button;
-        }),
-      );
-    };
-    draw();
-    el.sheet.classList.add("picking");
-    el.pick.hidden = false;
-    el.suggest.textContent = AI?.hasKey() ? "Asking Gemini where it fits…" : "Choose where it goes in Lumen.";
-    let open = true;
-    if (AI?.hasKey()) {
-      AI.suggestFolder(smallPicture(canvas), { title: drawing.title, tags: drawing.board?.meta?.tags || [] }, folders)
-        .then((answer) => {
-          if (!open) return;
-          suggested = answer.folder;
-          labels = answer;
-          el.suggest.textContent = suggested
-            ? `Suggested: ${suggested.split("/").join(" › ")}${answer.why ? `. ${answer.why}` : ""}`
-            : "No folder stood out. Choose one, or send it without a folder.";
-          draw();
-        })
-        .catch((error) => {
-          if (open) el.suggest.textContent = `No suggestion (${AI.explain?.(error) || "Gemini didn't answer"}). Choose a folder.`;
-        });
-    }
-    return new Promise((resolve) => {
-      const finish = (value) => {
-        open = false;
-        el.folders.removeEventListener("click", onPick);
-        el.pickCancel.removeEventListener("click", onCancel);
-        el.sheet.classList.remove("picking");
-        el.pick.hidden = true;
-        resolve(value === null ? null : { folder: value, labels });
-      };
-      const onPick = (event) => {
-        const button = event.target.closest("button[data-folder]");
-        if (button) finish(button.dataset.folder);
-      };
-      const onCancel = () => finish(null);
-      el.folders.addEventListener("click", onPick);
-      el.pickCancel.addEventListener("click", onCancel);
+  // ---------------------------------------------------------------------------
+  // The Send to Lumen panel: the page's name and picture, the Lumen folder it goes in, and one
+  // button. The drawing is made when the panel opens, because the share sheet only opens straight
+  // after a tap; anything that could change the page also closes the panel.
+  // ---------------------------------------------------------------------------
+  const LAST_FOLDER_KEY = "skybridge.lumenLast";
+  const FEW = 3; // folders shown before All folders
+  const ICON_FOLDER = '<path d="M3.5 7.5a2 2 0 012-2h4l2 2.5h7a2 2 0 012 2v7a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/>';
+  const ICON_DOTS = '<path d="M5.5 12h.01M12 12h.01M18.5 12h.01" stroke-width="2.6"/>';
+  const icon = (path) => `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
+  const lastPart = (path) => path.split("/").pop();
+  let sending = null; // { data, folders, chosen, touched, suggested, labels, all }
+  let suggestion = null; // the last answer, kept so opening the panel twice asks Gemini once
+
+  function lastFolder() {
+    try { return localStorage.getItem(LAST_FOLDER_KEY) || ""; } catch { return ""; }
+  }
+
+  function renderFolders() {
+    const { folders, suggested, chosen, all } = sending;
+    const last = lastFolder();
+    const order = [...new Set([suggested, last, ...folders].filter((path) => path && folders.includes(path)))];
+    const shown = all ? [...order, ""] : order.slice(0, FEW);
+    if (!all && chosen && !shown.includes(chosen)) shown[shown.length - 1] = chosen;
+    const rows = shown.map((path) => {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "folder-row";
+      row.dataset.folder = path;
+      row.setAttribute("role", "radio");
+      row.setAttribute("aria-checked", String(path === chosen));
+      row.innerHTML = icon(ICON_FOLDER);
+      row.firstChild.style.color = path ? pad.tagColor(path.split("/")[0]) : "";
+      const text = document.createElement("span");
+      const parents = path.split("/").slice(0, -1);
+      if (parents.length) {
+        const above = document.createElement("i");
+        above.textContent = `${parents.join(" › ")} › `;
+        text.append(above);
+      }
+      text.append(path ? lastPart(path) : "No folder");
+      row.append(text);
+      const why = path && path === suggested ? "Suggested" : path && path === last ? "Last used" : "";
+      if (why) {
+        const tag = document.createElement("small");
+        tag.textContent = why;
+        row.append(tag);
+      }
+      return row;
     });
+    if (!all && folders.length) {
+      const more = document.createElement("button");
+      more.type = "button";
+      more.className = "folder-row";
+      more.dataset.all = "true";
+      more.innerHTML = `${icon(ICON_DOTS)}<span>All folders</span>`;
+      rows.push(more);
+    }
+    const top = el.folders.scrollTop;
+    el.folders.replaceChildren(...rows);
+    el.folders.scrollTop = top;
+    el.lumen.textContent = chosen ? `Send to ${lastPart(chosen)}` : "Send to Lumen";
+  }
+
+  function paintPreview(canvas) {
+    const ratio = window.devicePixelRatio || 1;
+    const width = Math.round((el.preview.clientWidth || 356) * ratio);
+    const height = Math.round((el.preview.clientHeight || 190) * ratio);
+    el.preview.width = width;
+    el.preview.height = height;
+    const ctx = el.preview.getContext("2d");
+    ctx.fillStyle = pad.cssColor("paper");
+    ctx.fillRect(0, 0, width, height);
+    if (!canvas) return;
+    const scale = Math.min(width / canvas.width, height / canvas.height);
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(canvas, (width - canvas.width * scale) / 2, (height - canvas.height * scale) / 2, canvas.width * scale, canvas.height * scale);
+  }
+
+  async function askForFolder(state) {
+    const AI = window.SkybridgeAI;
+    const { drawing, canvas } = state.data;
+    const key = `${drawing.id}|${drawing.board.meta.updated}|${drawing.board.strokes.length}`;
+    const use = (answer) => {
+      if (sending !== state) return;
+      state.labels = answer;
+      state.suggested = state.folders.includes(answer.folder) ? answer.folder : "";
+      if (state.suggested && !state.touched) state.chosen = state.suggested;
+      el.suggest.textContent = state.suggested ? answer.why || "" : "No folder stood out. Choose one, or send it without a folder.";
+      renderFolders();
+    };
+    if (suggestion?.key === key) { use(suggestion.answer); return; }
+    el.suggest.textContent = "Asking Gemini where it fits…";
+    try {
+      const answer = await AI.suggestFolder(smallPicture(canvas), { title: drawing.title, tags: drawing.board.meta.tags || [] }, state.folders);
+      suggestion = { key, answer };
+      use(answer);
+    } catch (error) {
+      if (sending === state) el.suggest.textContent = `No suggestion (${AI.explain?.(error) || "Gemini didn't answer"}). Choose a folder.`;
+    }
+  }
+
+  async function prepareSend(ask) {
+    const state = { data: null, folders: cachedFolders(), chosen: "", touched: false, suggested: "", labels: null, all: false };
+    sending = state;
+    const last = lastFolder();
+    if (state.folders.includes(last)) state.chosen = last;
+    el.name.textContent = document.getElementById("notebookName")?.textContent || "This page";
+    el.suggest.textContent = "";
+    el.lumen.disabled = true;
+    editName(false);
+    renderFolders();
+    paintPreview(null);
+    const listed = lumenFolders().then((folders) => {
+      if (sending !== state) return;
+      state.folders = folders;
+      if (state.chosen && !folders.includes(state.chosen)) state.chosen = "";
+      if (!state.touched && !state.chosen && folders.includes(last)) state.chosen = last;
+      if (!folders.length) el.suggest.textContent = "Lumen hasn't shared its folder list yet, so this goes in its Skybridge folder.";
+      renderFolders();
+    });
+    try {
+      const data = await drawingData();
+      if (sending !== state) return;
+      state.data = data;
+      paintPreview(data.canvas);
+      el.lumen.disabled = false;
+    } catch (error) {
+      if (sending === state) el.suggest.textContent = error?.message || "This page couldn't be read.";
+      return;
+    }
+    await listed;
+    if (sending !== state || !state.folders.length) return;
+    if (ask && window.SkybridgeAI?.hasKey()) askForFolder(state);
+    else if (!state.chosen) el.suggest.textContent = "Without a folder it goes in Lumen's Skybridge folder.";
+  }
+
+  // The pencil turns the name into a field; Enter, the tick or leaving the field keeps it.
+  function editName(open) {
+    el.name.hidden = open;
+    el.nameInput.hidden = !open;
+    if (!open) return;
+    el.nameInput.value = el.name.textContent;
+    el.nameInput.focus();
+    el.nameInput.select();
+  }
+  async function keepName() {
+    if (el.nameInput.hidden) return;
+    const name = el.nameInput.value.replace(/\s+/g, " ").trim();
+    const state = sending;
+    editName(false);
+    if (!name || name === el.name.textContent) return;
+    const meta = await pad.renamePage(name);
+    if (!meta) return;
+    el.name.textContent = meta.name;
+    if (!state?.data) return;
+    Object.assign(state.data.drawing.board.meta, { name: meta.name, named: true });
+    state.data.drawing.title = meta.name;
+    state.data.name = `${fileStem(meta.name)}.skybridge.json`;
   }
 
   async function sendToLumen() {
-    const data = await drawingData();
-    const { drawing, canvas } = data;
-    let { name } = data;
-    const folders = await lumenFolders();
-    if (folders.length) {
-      const chosen = await chooseFolder(folders, drawing, canvas);
-      if (chosen === null) return "";
-      if (chosen.folder) drawing.folder = chosen.folder;
-      const meta = drawing.board?.meta || {};
-      // A page you named, or one the page namer already read, keeps its name.
-      if (chosen.labels?.title && !meta.named && !meta.title) {
-        drawing.title = chosen.labels.title;
-        name = `${fileStem(drawing.title)}.skybridge.json`;
-      }
-      if (!meta.tags?.length && chosen.labels?.tags?.length) drawing.tags = chosen.labels.tags;
+    const state = sending;
+    if (!state?.data) return "";
+    const { drawing } = state.data;
+    let { name } = state.data;
+    delete drawing.folder;
+    if (state.chosen) drawing.folder = state.chosen;
+    const meta = drawing.board?.meta || {};
+    // A page you named, or one the page namer already read, keeps its name.
+    if (state.labels?.title && !meta.named && !meta.title) {
+      drawing.title = state.labels.title;
+      name = `${fileStem(drawing.title)}.skybridge.json`;
     }
-    const tags = drawing.board?.meta?.tags;
+    const tags = meta.tags?.length ? meta.tags : state.labels?.tags;
     if (Array.isArray(tags) && tags.length) drawing.tags = tags.slice(0, 12);
+    try { localStorage.setItem(LAST_FOLDER_KEY, state.chosen); } catch { /* it just isn't remembered */ }
     const text = JSON.stringify(drawing);
     const file = new File([text], name, { type: "application/json" });
     const where = drawing.folder ? `Lumen Inbox › ${drawing.folder.split("/").join(" › ")}` : "Lumen Inbox";
@@ -579,7 +675,7 @@
       });
       return "";
     }
-    // Shown while the share sheet is open. The tap on a folder above lets the sheet open.
+    // Shown while the share sheet is open. The tap on the button lets the sheet open.
     pad.toast(`To reach Lumen with your PC off, save it in Google Drive › ${where}`);
     return (await share(file, "Send to Lumen")) ? "Saved for Lumen" : "";
   }
@@ -781,9 +877,11 @@ button{font:inherit;padding:10px 16px;margin:0 0 12px;border-radius:10px;border:
   }
 
   async function run(button, task) {
-    const label = button.textContent;
+    const text = button.querySelector("span") || button;
+    const label = text.textContent;
+    const ready = !el.lumen.disabled;
     el.png.disabled = el.pdf.disabled = el.lumen.disabled = el.openDrawing.disabled = true;
-    button.textContent = "Working…";
+    text.textContent = "Working…";
     try {
       const message = await task();
       if (message) pad.toast(message);
@@ -791,27 +889,42 @@ button{font:inherit;padding:10px 16px;margin:0 0 12px;border-radius:10px;border:
     } catch (error) {
       pad.toast(error?.message || "Couldn't export");
     } finally {
-      button.textContent = label;
-      el.png.disabled = el.pdf.disabled = el.lumen.disabled = el.openDrawing.disabled = false;
+      text.textContent = label;
+      el.png.disabled = el.pdf.disabled = el.openDrawing.disabled = false;
+      el.lumen.disabled = !ready;
     }
   }
 
-  function setSheet(open) {
+  function setSheet(open, ask = false) {
     el.sheet.hidden = !open;
-    el.open.setAttribute("aria-expanded", String(open));
-    el.open.setAttribute("aria-pressed", String(open));
-    if (open) {
-      document.getElementById("settings").hidden = true;
-      document.getElementById("colorSheet").hidden = true;
-      const box = extent(pad.strokes);
-      const size = box ? `${Math.round(box.x1 - box.x0)} × ${Math.round(box.y1 - box.y0)}` : "";
-      el.note.textContent = size
-        ? `Everything you've written (${size} board units), not just what's on screen.`
-        : "Nothing written yet. Gemini's problem, if any, is still exported.";
-    }
+    for (const button of [el.open, el.toLumen]) button.setAttribute("aria-expanded", String(open));
+    if (!open) { sending = null; return; }
+    document.getElementById("settings").hidden = true;
+    document.getElementById("settingsBtn").setAttribute("aria-expanded", "false");
+    document.getElementById("colorSheet").hidden = true;
+    void prepareSend(ask);
   }
 
-  el.open.addEventListener("click", () => setSheet(el.sheet.hidden));
+  // Export in the menu opens the same panel without asking Gemini for a folder.
+  el.toLumen.addEventListener("click", () => setSheet(el.sheet.hidden, true));
+  el.open.addEventListener("click", () => setSheet(true));
+  el.folders.addEventListener("click", (event) => {
+    const row = event.target.closest(".folder-row");
+    if (!row || !sending) return;
+    if (row.dataset.all) sending.all = true;
+    else {
+      sending.chosen = row.dataset.folder;
+      sending.touched = true;
+      el.suggest.textContent = "";
+    }
+    renderFolders();
+  });
+  el.rename.addEventListener("click", () => editName(true));
+  el.nameInput.addEventListener("blur", () => void keepName());
+  el.nameInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") el.nameInput.blur();
+    else if (event.key === "Escape") { event.stopPropagation(); editName(false); }
+  });
   el.png.addEventListener("click", () => run(el.png, savePng));
   el.pdf.addEventListener("click", () => run(el.pdf, savePdf));
   el.lumen.addEventListener("click", () => run(el.lumen, sendToLumen));
@@ -821,6 +934,13 @@ button{font:inherit;padding:10px 16px;margin:0 0 12px;border-radius:10px;border:
     el.drawingFile.value = "";
     run(el.openDrawing, () => openDrawing(file));
   });
-  pad.stage.addEventListener("pointerdown", () => setSheet(false), true);
+  // Touching anything else (the page, undo, another panel) closes it, so what is sent is what you see.
+  document.addEventListener("pointerdown", (event) => {
+    if (!el.sheet.hidden && !event.target.closest?.("#exportSheet, #toLumenBtn, .toast")) setSheet(false);
+  }, true);
+  document.addEventListener("keydown", (event) => {
+    if (el.sheet.hidden) return;
+    if (event.key === "Escape" || ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z" && event.target !== el.nameInput)) setSheet(false);
+  }, true);
   window.SkybridgeExport = { renderBoard, renderArea, exportArea, geminiPicture, savePng, savePdf, exportFolder, folderPages, drawingFile, sendToLumen, openDrawing, onRelay };
 })();

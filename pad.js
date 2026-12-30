@@ -22,11 +22,11 @@
     cream: "Cream",
     custom: "Your paper",
   };
-  // App colour: four looks and one of your own. Every bar, panel and menu follows it; the ink and
+  // App colour: Lumen's dark and light looks, four plain colours and one of your own. Every bar, panel and menu follows it; the ink and
   // the paper keep their own colours.
-  const THEMES = { black: "Black", white: "White", green: "Green", purple: "Purple", custom: "Your colour" };
-  const THEME_HUES = { black: 210, white: 215, green: 156, purple: 265 };
-  const DEFAULTS = { width: 2.6, pressure: 100, smooth: 80, tidy: true, eraser: 26, sv: 2, pen: "ink", nib: "ink", nibs: {}, recent: [], palette: [], rail: true, paper: "night", theme: "green", accent: "#7c5cd6", paperColor: "#2d3b57", fxs: {}, card: {}, page: "pen", finger: "move", palm: true, penSeen: false, clock: true, weather: false, wxAt: null, grid: "dots", gridSize: 24, grain: true, layout: "mine", areaPad: 24, mode: "math", dock: {} };
+  const THEMES = { lumen: "Lumen dark", lumenlight: "Lumen light", black: "Black", white: "White", green: "Green", purple: "Purple", custom: "Your colour" };
+  const THEME_HUES = { lumen: 224, lumenlight: 218, black: 210, white: 215, green: 156, purple: 265 };
+  const DEFAULTS = { width: 2.6, pressure: 100, smooth: 80, tidy: true, eraser: 26, sv: 2, pen: "ink", nib: "ink", nibs: {}, recent: [], palette: [], rail: true, paper: "night", theme: "lumen", look: 1, accent: "#7c5cd6", paperColor: "#2d3b57", fxs: {}, card: {}, page: "pen", finger: "move", palm: true, penSeen: false, clock: true, weather: false, wxAt: null, grid: "dots", gridSize: 24, grain: true, layout: "mine", areaPad: 24, mode: "math", dock: {} };
   const LAYOUTS = ["mine", "both", "gemini"];
 
   const el = {
@@ -121,7 +121,7 @@
     pages: document.getElementById("settingsPages"),
     tabs: document.querySelectorAll("#settingsTabs [data-page]"),
     fingerModes: [...document.querySelectorAll("[data-finger]")],
-    palmModes: [...document.querySelectorAll("[data-palm]")],
+    palmBtn: document.getElementById("palmBtn"),
     recenter: document.getElementById("recenterBtn"),
     gridStyles: [...document.querySelectorAll("#gridStyles [data-grid]")],
     gridSizeInput: document.getElementById("gridSizeInput"),
@@ -263,7 +263,7 @@
   const hosted = Boolean(document.querySelector('meta[name="skybridge-hosted"]'));
 
   // Pen and paper settings, kept on this iPad.
-  const settings = { ...DEFAULTS };
+  const settings = { ...DEFAULTS, look: 0 }; // look 0: saved before Lumen's look, see below
   try { Object.assign(settings, JSON.parse(storage("get", SETTINGS_KEY) || "{}")); } catch {}
   if (!(settings.paper in PAPERS)) settings.paper = DEFAULTS.paper;
   const PAGES = ["pen", "paper", "card", "lab"];
@@ -277,7 +277,12 @@
   const PIN_DEFAULTS = { v: 4, weight: 1, ink: "ink" }; // font, size and colours come from the Card settings
   settings.pin = settings.pin && settings.pin.v === PIN_DEFAULTS.v ? { ...PIN_DEFAULTS, ...settings.pin } : { ...PIN_DEFAULTS }; // older looks are replaced once
   settings.card = { ...CARD_DEFAULTS, ...(settings.card && typeof settings.card === "object" ? settings.card : {}) };
-  if (!(settings.theme in THEMES)) settings.theme = DEFAULTS.theme; // the older Auto and fixed colours come back as green
+  if (!(settings.theme in THEMES)) settings.theme = DEFAULTS.theme; // the older Auto and fixed colours come back as the default
+  // The old default (green) and white move to Lumen's look once. A black, purple or own colour stays.
+  if (settings.look !== DEFAULTS.look) {
+    settings.theme = { green: "lumen", white: "lumenlight" }[settings.theme] || settings.theme;
+    settings.look = DEFAULTS.look;
+  }
   if (!/^#[0-9a-f]{6}$/i.test(settings.accent)) settings.accent = DEFAULTS.accent;
   // The pattern used to be on or off; now it is blank, dots, a square grid or lined.
   const GRIDS = ["none", "dots", "square", "lined"];
@@ -2357,10 +2362,29 @@
   }
   const hex = (rgb) => `#${rgb.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
 
+  // Lumen's own colours (its Solid look), used as they are by the two Lumen themes.
+  const LUMEN = {
+    dark: {
+      bg: "#0d1017", surface: "#171b25", "surface-raised": "#1f2430", edge: "#2a3040", "edge-hi": "#3a4256",
+      text: "#e9edf5", "text-2": "#c3cad7", muted: "#98a1b2",
+      accent: "#22b8d6", "accent-hi": "#5fd0e6", "accent-lo": "#1a9ab5", "accent-2": "#5fd0e6", "on-accent": "#071a20",
+      "acc-rgb": "34, 184, 214", "line-rgb": "175, 188, 215", "glow-rgb": "34, 184, 214", "text-rgb": "233, 237, 245",
+      "bar-rgb": "20, 24, 33", "panel-rgb": "27, 31, 42", hi: "#262b38", lo: "#12151d", "bar-hi": "#1b1f2a", "bar-lo": "#10131a", ok: "#22b8d6",
+    },
+    light: {
+      bg: "#e9eef5", surface: "#f5f8fc", "surface-raised": "#ffffff", edge: "#ccd5e2", "edge-hi": "#a9b5c7",
+      text: "#1b1f28", "text-2": "#363c48", muted: "#505763",
+      accent: "#0d7f99", "accent-hi": "#129ab9", "accent-lo": "#0b6c83", "accent-2": "#0b7088", "on-accent": "#ffffff",
+      "acc-rgb": "15, 138, 166", "line-rgb": "50, 66, 96", "glow-rgb": "15, 138, 166", "text-rgb": "27, 31, 40",
+      "bar-rgb": "238, 242, 248", "panel-rgb": "240, 244, 250", hi: "#f5f8fc", lo: "#e2e8f1", "bar-hi": "#f1f4f9", "bar-lo": "#e4e9f1", ok: "#0b7088",
+    },
+  };
+
   // Sets every chrome colour (bar, rail, panels, menus, borders, accent) from the theme. White is a
   // real light theme; the others are dark. Custom takes the hue and richness of the colour you picked.
   function applyTheme() {
-    const light = settings.theme === "white";
+    const light = settings.theme === "white" || settings.theme === "lumenlight";
+    const lumen = settings.theme === "lumen" || settings.theme === "lumenlight";
     let h = THEME_HUES[settings.theme] ?? 156;
     let k = settings.theme === "black" ? 0.1 : settings.theme === "white" ? 0.7 : 1;
     if (settings.theme === "custom") {
@@ -2381,6 +2405,7 @@
       setRgb("acc-rgb", c(70, 38)); setRgb("line-rgb", c(30, 30)); setRgb("glow-rgb", c(70, 50));
       setRgb("bar-rgb", c(14, 96)); setRgb("panel-rgb", c(12, 98)); setRgb("text-rgb", c(24, 12)); setRgb("wash-rgb", [0, 0, 0]);
       set("bad", [178, 58, 48]); set("ok", [30, 120, 80]);
+      set("hi", c(20, 98)); set("lo", c(22, 92)); set("bar-hi", c(20, 97)); set("bar-lo", c(22, 93)); set("accent-2", c(70, 33));
     } else {
       const accent = settings.theme === "custom" ? ensureLight(settings.accent) : c(38, 76);
       set("bg", c(40, 2)); set("surface", c(30, 7)); set("surface-raised", c(26, 11));
@@ -2390,11 +2415,14 @@
       setRgb("acc-rgb", accent); setRgb("line-rgb", c(30, 76)); setRgb("glow-rgb", accent);
       setRgb("bar-rgb", c(35, 3)); setRgb("panel-rgb", c(30, 6)); setRgb("text-rgb", c(16, 91)); setRgb("wash-rgb", [255, 255, 255]);
       set("bad", [227, 143, 143]); set("ok", [140, 231, 187]);
+      set("hi", c(24, 17)); set("lo", c(30, 7)); set("bar-hi", c(26, 13)); set("bar-lo", c(32, 6)); set("accent-2", lighten(accent, 0.08));
     }
+    if (lumen) for (const [name, value] of Object.entries(LUMEN[light ? "light" : "dark"])) root.setProperty(`--${name}`, value);
+    document.documentElement.dataset.scheme = light ? "light" : "dark";
     // Lasso lines sit on the paper, so they use the accent nudged to read on this paper.
     const accentHex = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#a9d9c2";
     root.setProperty("--pen-accent", window.SkybridgeInk?.colorOn ? window.SkybridgeInk.colorOn(accentHex, cssColor("paper")) : accentHex);
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", hex(light ? c(14, 95) : c(40, 2)));
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", root.getPropertyValue("--bar-hi"));
   }
   function hexToHsl(value) {
     const [r, g, b] = [1, 3, 5].map((i) => parseInt(value.slice(i, i + 2), 16) / 255);
@@ -2911,7 +2939,7 @@
     el.themePicker.hidden = settings.theme !== "custom";
     paintThemePicker();
     el.fingerModes.forEach((button) => button.setAttribute("aria-checked", String(button.dataset.finger === settings.finger)));
-    el.palmModes.forEach((button) => button.setAttribute("aria-checked", String(button.dataset.palm === (settings.palm ? "on" : "off"))));
+    el.palmBtn.setAttribute("aria-pressed", String(Boolean(settings.palm)));
     window.SkybridgeTopbar?.render();
     if (!el.settings.hidden) renderPreview();
   }
@@ -2943,6 +2971,8 @@
   });
 
   const themeSwatch = (key) => ({
+    lumen: "linear-gradient(135deg, #1b1f2a 50%, #22b8d6 50%)",
+    lumenlight: "linear-gradient(135deg, #f1f4f9 50%, #0f8aa6 50%)",
     black: "linear-gradient(135deg, #0b0c0e 50%, #3a3d42 50%)",
     white: "linear-gradient(135deg, #f6f6f4 50%, #c9ccd2 50%)",
     green: "linear-gradient(135deg, #0b1411 50%, #a9d9c2 50%)",
@@ -3073,17 +3103,22 @@
       const edge = d.rail === "top" ? "t" : "b";
       let resLeft = 0;
       let resRight = 0;
+      let lift = 0;
+      // Beside Gemini's board there is only half the width, so the rail sits past the corner widgets, not between them.
+      const half = settings.layout === "both";
+      const origin = half ? document.querySelector(".stage").getBoundingClientRect().left : 0;
       for (const c of corners) {
         if (c.slot[0] !== edge) continue;
+        if (half) { lift = Math.max(lift, c.rect.height + gap); continue; }
         if (c.slot[1] === "l") resLeft = c.rect.width + gap; else resRight = c.rect.width + gap;
       }
-      const span = Math.max(120, vw - 20 - resLeft - resRight);
+      const span = Math.max(120, vw - origin - 20 - resLeft - resRight);
       rail.maxWidth = `${span}px`;
       const width = Math.min(el.rail.getBoundingClientRect().width || span, span);
-      rail.left = `${10 + resLeft + (span - width) / 2}px`;
+      rail.left = `${origin + 10 + resLeft + (span - width) / 2}px`;
       rail.right = "auto";
-      if (edge === "t") rail.top = `${barBottom + margin}px`;
-      else { rail.top = "auto"; rail.bottom = "max(14px, env(safe-area-inset-bottom))"; }
+      if (edge === "t") rail.top = `${barBottom + margin + lift}px`;
+      else { rail.top = "auto"; rail.bottom = `calc(max(14px, env(safe-area-inset-bottom)) + ${lift}px)`; }
     }
   }
   let dockFrame = 0;
@@ -3097,6 +3132,7 @@
   if (window.ResizeObserver) {
     const watcher = new ResizeObserver(scheduleDock);
     Object.values(dockNodes).forEach((node) => watcher.observe(node));
+    watcher.observe(document.querySelector(".stage"));
   }
   scheduleDock();
 
@@ -3184,12 +3220,10 @@
     saveSettings();
     renderSettings();
   });
-  el.palmModes.forEach((button) => {
-    button.addEventListener("click", () => {
-      settings.palm = button.dataset.palm === "on";
-      saveSettings();
-      renderSettings();
-    });
+  el.palmBtn.addEventListener("click", () => {
+    settings.palm = !settings.palm;
+    saveSettings();
+    renderSettings();
   });
   el.fingerModes.forEach((button) => {
     button.addEventListener("click", () => {
@@ -5728,6 +5762,7 @@
   const ICON_PENCIL = '<path d="m12.5 4.5 3 3M4 16l.7-3.3L13.6 3.8a1.4 1.4 0 0 1 2 0l.6.6a1.4 1.4 0 0 1 0 2l-8.9 8.9z"/>';
   const ICON_TRASH = '<path d="M4.5 6h11M8 6V4.2h4V6M6 6l.6 9.5h6.8L14 6"/>';
   const ICON_REFRESH = '<path d="M16 10a6 6 0 1 1-1.8-4.2M16 3.5v3h-3"/>';
+  const ICON_MORE = '<path d="M4.5 10h.01M10 10h.01M15.5 10h.01"/>';
   const ICON_CHECK = '<path d="m4.5 10.5 3.5 3.5 7.5-8"/>';
   function iconButton(button, label, path) {
     button.setAttribute("aria-label", label);
@@ -5757,6 +5792,8 @@
     const wxIcon = document.getElementById("clockWxIcon");
     const wxTemp = document.getElementById("clockWxTemp");
     const hint = document.getElementById("weatherHint");
+    const clockBtn = document.getElementById("clockBtn");
+    const weatherBtn = document.getElementById("weatherBtn");
     const fsBtn = document.getElementById("fullscreenBtn");
     const fsHint = document.getElementById("fullscreenHint");
     const WX_KEY = "skybridge-weather";
@@ -5859,8 +5896,8 @@
     const HOME = "Safari keeps its toolbar on screen. For a real full-screen app, tap Share, then Add to Home Screen, and open it from there.";
 
     function render() {
-      document.querySelectorAll("[data-clock]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.clock === (settings.clock ? "on" : "off"))));
-      document.querySelectorAll("[data-weather]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.weather === (settings.weather ? "on" : "off"))));
+      clockBtn.setAttribute("aria-pressed", String(Boolean(settings.clock)));
+      weatherBtn.setAttribute("aria-pressed", String(Boolean(settings.weather)));
       if (settings.weather) hint.textContent = "Asks once for your location. Only your rough area (about 10 km) goes to open-meteo.com, nothing else.";
       if (installed()) {
         fsBtn.hidden = true;
@@ -5873,8 +5910,8 @@
       renderClock();
     }
 
-    document.querySelectorAll("[data-clock]").forEach((b) => b.addEventListener("click", () => { settings.clock = b.dataset.clock === "on"; saveSettings(); render(); }));
-    document.querySelectorAll("[data-weather]").forEach((b) => b.addEventListener("click", () => setWeather(b.dataset.weather === "on")));
+    clockBtn.addEventListener("click", () => { settings.clock = !settings.clock; saveSettings(); render(); });
+    weatherBtn.addEventListener("click", () => setWeather(!settings.weather));
     fsBtn.addEventListener("click", async () => {
       try { await (fsOn() ? fsExit() : fsRequest()); } catch { toast("This browser wouldn't go full screen. Add to Home Screen instead."); }
       render();
@@ -5974,6 +6011,125 @@
     location.reload();
   });
 
+  // Small pictures of the pages for the notebook list. Drawn only for rows on screen, one at a time, and
+  // kept until the page changes, so a long list opens as fast as before.
+  const THUMB_W = 98;
+  const THUMB_H = 66;
+  const THUMB_KEEP = 80;
+  const thumbs = new Map(); // key -> finished canvas, oldest first
+  const thumbQueue = [];
+  let thumbBusy = false;
+  const thumbKey = (book) => [book.id, nb?.id === book.id ? nb.updated : book.edited || book.updated, book.count, settings.paper, settings.paperColor].join("|");
+  async function drawThumb(book) {
+    const own = nb && nb.id === book.id;
+    const source = own ? strokes : (await Notebooks.load(book.id))?.strokes || [];
+    const list = source.filter((stroke) => stroke.points?.length && !stroke.help);
+    const scale = Math.min(3, Math.max(2, window.devicePixelRatio || 1));
+    const canvas = document.createElement("canvas");
+    canvas.width = THUMB_W * scale;
+    canvas.height = THUMB_H * scale;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = cssColor("paper");
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const stroke of list) {
+      if (stroke.eraser) continue;
+      for (const [x, y] of stroke.points) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+    }
+    if (x0 === Infinity) return canvas;
+    await window.SkybridgeTypeset?.prepare(list);
+    const pad = 5 * scale;
+    const fit = Math.min((canvas.width - pad * 2) / Math.max(1, x1 - x0), (canvas.height - pad * 2) / Math.max(1, y1 - y0));
+    // A tiny scribble isn't blown up, and a very long page shows its beginning rather than a smudge.
+    const k = Math.min(0.5 * scale, Math.max(0.05 * scale, fit));
+    const left = (x1 - x0) * k > canvas.width ? pad - x0 * k : (canvas.width - (x0 + x1) * k) / 2;
+    const top = (y1 - y0) * k > canvas.height ? pad - y0 * k : (canvas.height - (y0 + y1) * k) / 2;
+    const thinnest = scale / k; // a pen line stays about one point wide
+    const layer = document.createElement("canvas"); // its own layer, so an eraser stroke never cuts the paper or a photo
+    layer.width = canvas.width;
+    layer.height = canvas.height;
+    const ink = layer.getContext("2d");
+    ink.setTransform(k, 0, 0, k, left, top);
+    ctx.setTransform(k, 0, 0, k, left, top);
+    // Photos are opened just for this picture, so other notebooks' photos don't stay in memory.
+    const photos = list.filter((stroke) => stroke.img);
+    const pics = photos.length ? await Notebooks.getPics(photos.map((stroke) => stroke.img)) : new Map();
+    for (const stroke of photos) {
+      const data = pics.get(stroke.img)?.data;
+      if (!data) continue;
+      const image = new Image();
+      image.src = data;
+      try { await image.decode(); } catch { continue; }
+      const [[ax, ay], [bx, by]] = stroke.points;
+      ctx.drawImage(image, Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax), Math.abs(by - ay));
+    }
+    const drawn = list.filter((stroke) => !stroke.img);
+    for (const stroke of window.SkybridgeInk?.layered ? window.SkybridgeInk.layered(drawn) : drawn) {
+      drawStroke(ink, stroke.width < thinnest && !stroke.text && !stroke.rich && !stroke.hl ? { ...stroke, width: thinnest } : stroke);
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(layer, 0, 0);
+    return canvas;
+  }
+  function showThumb(canvas, picture) {
+    canvas.width = picture.width;
+    canvas.height = picture.height;
+    canvas.getContext("2d").drawImage(picture, 0, 0);
+  }
+  async function runThumbs() {
+    if (thumbBusy) return;
+    thumbBusy = true;
+    while (thumbQueue.length) {
+      const { canvas, book } = thumbQueue.shift();
+      if (!canvas.isConnected || el.notebookSheet.hidden) continue;
+      const key = thumbKey(book);
+      try {
+        let picture = thumbs.get(key);
+        if (!picture) {
+          picture = await drawThumb(book);
+          thumbs.set(key, picture);
+          if (thumbs.size > THUMB_KEEP) thumbs.delete(thumbs.keys().next().value);
+        }
+        showThumb(canvas, picture);
+      } catch { /* the row still works without its picture */ }
+      await new Promise((resolve) => setTimeout(resolve, 0)); // let a tap or a scroll in between
+    }
+    thumbBusy = false;
+  }
+  const thumbBooks = new WeakMap();
+  const thumbWatch = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      thumbWatch.unobserve(entry.target);
+      thumbQueue.push({ canvas: entry.target, book: thumbBooks.get(entry.target) });
+    }
+    runThumbs();
+  }, { root: el.notebookList, rootMargin: "160px 0px" });
+  function makeThumb(book) {
+    const canvas = document.createElement("canvas");
+    canvas.className = "nb-thumb";
+    canvas.setAttribute("aria-hidden", "true");
+    const ready = thumbs.get(thumbKey(book));
+    if (ready) showThumb(canvas, ready);
+    else { thumbBooks.set(canvas, book); thumbWatch.observe(canvas); }
+    return canvas;
+  }
+  // A steady colour for a tag, so Physics looks the same on every row.
+  function tagColor(text) {
+    let sum = 0;
+    for (const letter of text.toLowerCase()) sum = (sum * 31 + letter.codePointAt(0)) >>> 0;
+    return `var(--c${(sum % 5) + 1})`;
+  }
+  function moreButton(name, items) {
+    const more = document.createElement("button");
+    more.type = "button";
+    more.className = "nb-act nb-more-btn";
+    iconButton(more, `Options for ${name}`, ICON_MORE);
+    more.setAttribute("aria-haspopup", "menu");
+    more.addEventListener("click", () => window.SkybridgeControls.menu(more, items(), name));
+    return more;
+  }
+
   function makeNotebookRow(book, snippet, query) {
     const open = nb && nb.id === book.id;
     if (open) Object.assign(book, { name: nb.name, count: strokes.filter((stroke) => !stroke.eraser).length, updated: Math.max(book.updated, nb.updated || 0) });
@@ -5983,49 +6139,40 @@
     const main = document.createElement("button");
     main.type = "button";
     main.className = "nb-open";
+    const text = document.createElement("span");
+    text.className = "nb-text";
     const title = document.createElement("b");
     title.textContent = book.name;
     const note = document.createElement("small");
-    note.textContent = `${ago(book.updated)} · ${book.count} ${book.count === 1 ? "stroke" : "strokes"}`;
-    main.append(title, note);
-    if (book.tags?.length) {
-      const tags = document.createElement("span");
-      tags.className = "nb-tags";
-      for (const tag of book.tags) {
-        const chip = document.createElement("i");
-        chip.textContent = tag;
-        tags.append(chip);
-      }
-      main.append(tags);
+    const when = ago(book.updated);
+    note.textContent = when[0].toUpperCase() + when.slice(1);
+    for (const tag of (book.tags || []).slice(0, 2)) {
+      const chip = document.createElement("i");
+      chip.textContent = tag;
+      chip.style.color = tagColor(tag);
+      note.append(" · ", chip);
     }
+    text.append(title, note);
     if (query && snippet) {
       const found = document.createElement("small");
       found.className = "nb-snippet";
       found.textContent = snippet;
-      main.append(found);
+      text.append(found);
     }
+    main.append(makeThumb(book), text);
     main.addEventListener("click", async () => { await openNotebook(book.id); el.notebookSheet.hidden = true; el.notebookBtn.setAttribute("aria-expanded", "false"); });
-    const rename = document.createElement("button");
-    rename.type = "button";
-    rename.className = "nb-act";
-    iconButton(rename, "Rename", ICON_PENCIL);
-    rename.addEventListener("click", () => editName(row, main, rename, book));
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.className = "nb-act danger";
-    iconButton(remove, "Delete", ICON_TRASH);
-    remove.addEventListener("click", () => deleteNotebook(book.id));
-    const reread = document.createElement("button");
-    reread.type = "button";
-    reread.className = "nb-act";
-    iconButton(reread, "Read this page again", ICON_REFRESH);
-    reread.addEventListener("click", async () => {
-      reread.disabled = true;
-      try { toast(await window.SkybridgeSmart.reread(book.id)); } finally { reread.disabled = false; renderNotebookList(); }
-    });
-    const actions = document.createElement("span");
-    actions.className = "nb-acts";
-    actions.append(rename, ...(window.SkybridgeSmart?.reread ? [reread] : []), remove);
+    const more = moreButton(book.name, () => [
+      { label: "Rename", icon: ICON_PENCIL, run: () => editName(row, main, more, book.name, async (name) => {
+        const meta = await Notebooks.rename(book.id, name);
+        if (meta && nb && nb.id === book.id) nb.name = meta.name;
+        renderNotebookUi();
+      }) },
+      ...(window.SkybridgeSmart?.reread ? [{ label: "Read this page again", icon: ICON_REFRESH, run: async () => {
+        more.disabled = true;
+        try { toast(await window.SkybridgeSmart.reread(book.id)); } finally { more.disabled = false; renderNotebookList(); }
+      } }] : []),
+      { label: "Delete", icon: ICON_TRASH, danger: true, run: () => deleteNotebook(book.id) },
+    ]);
     if (book.folder) {
       row.classList.add("nb-page");
       row.dataset.done = String(!!book.done);
@@ -6038,9 +6185,8 @@
       tick.addEventListener("click", async () => { await setPageDone(book.id, !book.done); renderNotebookList(); });
       row.append(tick);
     }
-    row.append(main, actions);
+    row.append(main, more);
     return row;
-
   }
 
   // ---- homework folders: a folder per homework, one page per problem, a bar of how many are done ----
@@ -6065,11 +6211,16 @@
     toggle.type = "button";
     toggle.className = "nb-open nb-folder-main";
     toggle.setAttribute("aria-expanded", String(expanded));
-    toggle.innerHTML = `<svg class="nb-chevron" viewBox="0 0 20 20" aria-hidden="true">${ICON_CHEVRON}</svg>`;
+    const stack = document.createElement("span");
+    stack.className = "nb-stack";
+    const cover = kids.find((page) => !page.done) || kids[0];
+    stack.append(document.createElement("i"), cover ? makeThumb(cover) : document.createElement("i"));
+    toggle.append(stack);
     const text = document.createElement("span");
     text.className = "nb-folder-text";
     const title = document.createElement("b");
-    title.textContent = folder.name;
+    title.innerHTML = `<svg class="nb-chevron" viewBox="0 0 20 20" aria-hidden="true">${ICON_CHEVRON}</svg>`;
+    title.append(folder.name);
     const note = document.createElement("small");
     note.textContent = total ? `${finished} of ${total} problems done` : "No problems";
     const bar = document.createElement("span");
@@ -6087,23 +6238,11 @@
       if (expanded) { openFolders.delete(folder.id); closedFolders.add(folder.id); } else { openFolders.add(folder.id); closedFolders.delete(folder.id); }
       renderNotebookList();
     });
-    const rename = document.createElement("button");
-    rename.type = "button";
-    rename.className = "nb-act";
-    iconButton(rename, "Rename folder", ICON_PENCIL);
-    rename.addEventListener("click", async () => {
-      const name = prompt("Folder name", folder.name);
-      if (name && await Notebooks.renameFolder(folder.id, name)) renderNotebookList();
-    });
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.className = "nb-act danger";
-    iconButton(remove, "Delete folder and its pages", ICON_TRASH);
-    remove.addEventListener("click", () => deleteFolder(folder.id));
-    const actions = document.createElement("span");
-    actions.className = "nb-acts";
-    actions.append(rename, remove);
-    head.append(toggle, actions);
+    const more = moreButton(folder.name, () => [
+      { label: "Rename", icon: ICON_PENCIL, run: () => editName(head, toggle, more, folder.name, (name) => Notebooks.renameFolder(folder.id, name)) },
+      { label: "Delete folder and its pages", icon: ICON_TRASH, danger: true, run: () => deleteFolder(folder.id) },
+    ]);
+    head.append(toggle, more);
     const rows = [head];
     if (expanded) {
       for (const page of kids) rows.push(makeNotebookRow(page, "", ""));
@@ -6193,15 +6332,26 @@
   let listRun = 0;
   // Newest first: by when the writing last changed, or by when the page was last opened.
   let nbSort = storage("get", "skybridge.nbSort") === "opened" ? "opened" : "edited";
-  const nbSortButtons = [...document.querySelectorAll("#nbSort [data-sort]")];
-  const markNbSort = () => nbSortButtons.forEach((button) => button.setAttribute("aria-checked", String(button.dataset.sort === nbSort)));
-  nbSortButtons.forEach((button) => button.addEventListener("click", () => {
-    nbSort = button.dataset.sort;
-    storage("set", "skybridge.nbSort", nbSort);
-    markNbSort();
-    renderNotebookList();
-  }));
+  const NB_SORTS = { edited: "Last edited", opened: "Last opened" };
+  const nbSortBtn = document.getElementById("nbSortBtn");
+  const markNbSort = () => { document.getElementById("nbSortLabel").textContent = NB_SORTS[nbSort]; };
+  nbSortBtn.addEventListener("click", () => window.SkybridgeControls.menu(nbSortBtn, Object.entries(NB_SORTS).map(([key, label]) => ({
+    label,
+    checked: nbSort === key,
+    run: () => {
+      nbSort = key;
+      storage("set", "skybridge.nbSort", nbSort);
+      markNbSort();
+      renderNotebookList();
+    },
+  })), "Order notebooks by"));
   markNbSort();
+  const backupBtn = document.getElementById("backupBtn");
+  const backupPanel = document.getElementById("backupPanel");
+  backupBtn.addEventListener("click", () => {
+    backupPanel.hidden = !backupPanel.hidden;
+    backupBtn.setAttribute("aria-expanded", String(!backupPanel.hidden));
+  });
 
   async function renderNotebookList() {
     if (el.notebookSheet.hidden) return;
@@ -6237,31 +6387,32 @@
     el.notebookList.replaceChildren(...rows);
   }
 
-  function editName(row, main, rename, book) {
+  // Rename in place: the row's name becomes a field, and its menu button becomes Save.
+  function editName(row, main, button, name, save) {
     const input = document.createElement("input");
     input.type = "text";
-    input.value = book.name;
+    input.value = name;
     input.maxLength = 80;
-    input.setAttribute("aria-label", "Notebook name");
+    input.setAttribute("aria-label", "Name");
     row.replaceChild(input, main);
-    iconButton(rename, "Save", ICON_CHECK);
+    const done = document.createElement("button");
+    done.type = "button";
+    done.className = "nb-act";
+    iconButton(done, "Save", ICON_CHECK);
+    button.replaceWith(done);
     let finished = false;
     const finish = async (keep) => {
       if (finished) return;
       finished = true;
-      const name = input.value.replace(/\s+/g, " ").trim();
-      if (keep && name && name !== book.name) {
-        const meta = await Notebooks.rename(book.id, name);
-        if (meta && nb && nb.id === book.id) nb.name = meta.name;
-        renderNotebookUi();
-      }
+      const next = input.value.replace(/\s+/g, " ").trim();
+      if (keep && next && next !== name) await save(next);
       renderNotebookList();
     };
     input.addEventListener("keydown", (event) => {
       if (event.key === "Enter") finish(true);
       else if (event.key === "Escape") finish(false);
     });
-    rename.onclick = () => finish(true);
+    done.addEventListener("click", () => finish(true));
     input.focus();
     input.select();
   }
@@ -6995,7 +7146,15 @@
       if (found) showNotebook(found);
     }
   }
-  window.SkybridgePad = { addHelpSheet: (file) => addPhoto(file, { help: true }), flush: saveNow, refreshNotebooks, relay: { ready: () => connected, send: (message) => send(message) }, pinnedStrokes, strokes, lasso, settings, cssColor, drawStroke, toast, stage: el.stage, geminiBoard: el.geminiBoard, geminiPane: el.geminiPane, fitGemini: fitGeminiBoard, geminiSize: () => geminiSize || { w: 640, pad: [16, 24, 16, 24] } };
+  // Rename the open page (the Send to Lumen panel's pencil). Returns its new details, or null.
+  async function renamePage(name) {
+    if (!nb) return null;
+    await saveNow();
+    const meta = await Notebooks.rename(nb.id, name);
+    if (meta) { nb.name = meta.name; renderNotebookUi(); }
+    return meta;
+  }
+  window.SkybridgePad = { renamePage, tagColor, addHelpSheet: (file) => addPhoto(file, { help: true }), flush: saveNow, refreshNotebooks, relay: { ready: () => connected, send: (message) => send(message) }, pinnedStrokes, strokes, lasso, settings, cssColor, drawStroke, toast, stage: el.stage, geminiBoard: el.geminiBoard, geminiPane: el.geminiPane, fitGemini: fitGeminiBoard, geminiSize: () => geminiSize || { w: 640, pad: [16, 24, 16, 24] } };
 
   // Batch colours edit only question fields, preserving the open page's ink and Undo history.
   async function refreshQuestionColors(ids) {

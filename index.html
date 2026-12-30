@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="skybridge-hosted" content="1">
-  <meta name="skybridge-build" content="2026.12.23-stroke-eraser">
+  <meta name="skybridge-build" content="2026.12.30-lumen-look">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -18,27 +18,33 @@
   <link rel="stylesheet" href="./whiteboard.css">
   <link rel="stylesheet" href="./pad.css">
   <link rel="stylesheet" href="./effects.css">
+  <link rel="stylesheet" href="./look.css">
 </head>
 <body>
   <header class="bar" role="toolbar" aria-label="Drawing tools">
     <div class="bar-left">
-      <button type="button" class="status" id="status" role="status" aria-live="polite">
-        <i class="status-dot" aria-hidden="true"></i><span id="statusText">Connecting</span>
-      </button>
       <button type="button" class="tool notebook-btn" id="notebookBtn" aria-expanded="false" aria-controls="notebookSheet" title="Notebooks">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h11a1.5 1.5 0 011.5 1.5v14a1.5 1.5 0 01-1.5 1.5H6zM6 3.5v17M9.5 8h5M9.5 11.5h5" /></svg>
         <span id="notebookName">Notebook</span>
+        <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+      </button>
+      <button type="button" class="tool icon" id="undoBtn" disabled aria-label="Undo" title="Undo (three-finger tap)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7L4.5 11.5 9 16M5 11.5h9.5a5 5 0 010 10H12" /></svg>
+      </button>
+      <button type="button" class="tool icon" id="redoBtn" disabled aria-label="Redo" title="Redo (two-finger double tap)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 7l4.5 4.5L15 16M19 11.5H9.5a5 5 0 000 10H12" /></svg>
+      </button>
+      <button type="button" class="status" id="status" role="status" aria-live="polite">
+        <i class="status-dot" aria-hidden="true"></i><svg class="status-ok" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span id="statusText">Connecting</span>
       </button>
     </div>
 
-    <div class="tools bar-mid">
-      <button type="button" class="tool icon-only" id="settingsBtn" aria-expanded="false" aria-controls="settings" aria-label="Pen and paper" title="Pen and paper"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 013 3L8 19z"/><path d="M14.5 6.5l3 3M4 20h5"/></svg></button>
-    </div>
-
     <div class="bar-right">
+      <div class="clock" id="clock" role="timer" aria-label="Time" hidden><time id="clockTime"></time><span class="clock-wx" id="clockWx" hidden><svg id="clockWxIcon" viewBox="0 0 24 24" aria-hidden="true"></svg><b id="clockWxTemp"></b></span></div>
       <button type="button" class="tool review-btn" id="reviewBtn" aria-pressed="false" hidden><svg viewBox="0 0 20 20" aria-hidden="true" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3.5h7l3 3v10H5zM11.5 3.5v3.5h3.5M7.5 10.5h5M7.5 13.5h5"/></svg><span id="reviewBtnLabel">Review</span><span class="long" id="reviewBtnLong"></span></button>
       <button type="button" class="send" id="sendBtn" aria-label="Send to Gemini" title="Send to Gemini" hidden disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12 20 4l-4.5 16-3.5-6.5z"/><path d="m12 13.5 8-9.5"/></svg></button>
-      <div class="clock" id="clock" role="timer" aria-label="Time" hidden><time id="clockTime"></time><span class="clock-wx" id="clockWx" hidden><svg id="clockWxIcon" viewBox="0 0 24 24" aria-hidden="true"></svg><b id="clockWxTemp"></b></span></div>
+      <button type="button" class="tool icon-only" id="settingsBtn" aria-expanded="false" aria-controls="settings" aria-label="Pen and paper" title="Pen and paper"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 013 3L8 19z"/><path d="M14.5 6.5l3 3M4 20h5"/></svg></button>
+      <button type="button" class="tool to-lumen" id="toLumenBtn" aria-expanded="false" aria-controls="exportSheet" aria-label="Send to Lumen" title="Send this page to Lumen"><span class="spirit" aria-hidden="true"></span><span class="to-lumen-label">Send to Lumen</span></button>
       <div class="menu-pick">
         <button type="button" class="tool menu-btn" id="menuBtn" aria-haspopup="true" aria-expanded="false" aria-controls="barMenu" aria-label="Menu" title="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M4.5 12h15M4.5 17h15"/></svg><i class="badge" id="layoutBadge" hidden></i></button>
         <div class="bar-menu" id="barMenu" role="menu" aria-label="Menu" hidden>
@@ -59,6 +65,8 @@
             <button type="button" role="radio" data-layout="gemini">Gemini<i class="badge" id="geminiBadge" hidden></i></button>
           </div>
           <button type="button" class="menu-item" id="moveBtn" title="Drag the tool rail, colours and buttons to a corner or edge">Move controls</button>
+          <button type="button" class="menu-item" id="openDrawingBtn">Open a drawing from Lumen</button>
+          <input type="file" id="drawingFile" accept=".json,application/json" hidden>
           <div class="menu-pair">
             <button type="button" class="menu-item" id="exportBtn" aria-expanded="false" aria-controls="exportSheet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4M5 14v5h14v-5"/></svg><span>Export</span></button>
             <button type="button" class="menu-item" id="clearBtn" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13"/></svg><span>Clear</span></button>
@@ -108,13 +116,6 @@
     </button>
     <button type="button" class="tool icon" id="imageBtn" aria-label="Add a photo" title="Add a photo: from Photos, Files or the camera. You can also paste or drop one.">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5" /><circle cx="9" cy="10" r="1.6" /><path d="m4 17 5-4.5 3.5 3 3-2.5 4.5 4" /></svg>
-    </button>
-    <span class="sep" aria-hidden="true"></span>
-    <button type="button" class="tool icon" id="undoBtn" disabled aria-label="Undo" title="Undo (three-finger tap)">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7L4.5 11.5 9 16M5 11.5h9.5a5 5 0 010 10H12" /></svg>
-    </button>
-    <button type="button" class="tool icon" id="redoBtn" disabled aria-label="Redo" title="Redo (two-finger double tap)">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 7l4.5 4.5L15 16M19 11.5H9.5a5 5 0 000 10H12" /></svg>
     </button>
     <span class="sep" aria-hidden="true"></span>
     <button type="button" class="tool icon" id="helpBtn" aria-pressed="false" aria-label="Help sheets" title="Help sheets: linear algebra reference, beside your work">
@@ -255,26 +256,12 @@
       </div>
     </div>
     <div class="setting">
-      <span class="setting-head">Palm rejection</span>
-      <div class="segmented" role="radiogroup" aria-label="Ignore a resting palm">
-        <button type="button" role="radio" data-palm="on">Ignore a resting palm</button>
-        <button type="button" role="radio" data-palm="off">Off</button>
-      </div>
+      <button type="button" class="tool wide" id="palmBtn" aria-pressed="false">Ignore a resting palm</button>
       <span class="setting-hint">If your finger doesn't move or pinch the board, turn this off.</span>
     </div>
+    <button type="button" class="tool wide" id="clockBtn" aria-pressed="false">Show the time</button>
     <div class="setting">
-      <span class="setting-head">Clock</span>
-      <div class="segmented" role="radiogroup" aria-label="Show the time in the top bar">
-        <button type="button" role="radio" data-clock="on">Show the time</button>
-        <button type="button" role="radio" data-clock="off">Off</button>
-      </div>
-    </div>
-    <div class="setting">
-      <span class="setting-head">Weather</span>
-      <div class="segmented" role="radiogroup" aria-label="Show the weather next to the time">
-        <button type="button" role="radio" data-weather="on">Next to the time</button>
-        <button type="button" role="radio" data-weather="off">Off</button>
-      </div>
+      <button type="button" class="tool wide" id="weatherBtn" aria-pressed="false">Show the weather</button>
       <span class="setting-hint" id="weatherHint">Asks once for your location. Only your rough area (about 10 km) goes to open-meteo.com, nothing else.</span>
     </div>
     <div class="setting" id="fullscreenSetting">
@@ -314,8 +301,8 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M4.5 12h15M4.5 17h15" /></svg>
           </button>
         </div>
-        <button type="button" class="tool" id="grainBtn" aria-pressed="true">Paper grain</button>
       </div>
+      <button type="button" class="tool wide" id="grainBtn" aria-pressed="true">Paper grain</button>
       <label class="setting" id="gridSizeRow">
         <span class="setting-head">Spacing <output id="gridSizeOut"></output></span>
         <input type="range" id="gridSizeInput" min="12" max="48" step="2">
@@ -352,39 +339,34 @@
 
   <!-- Notebooks live on this iPad, so they work without the PC. -->
   <section class="settings notebook-sheet" id="notebookSheet" role="dialog" aria-label="Notebooks" hidden>
-    <header class="nb-head">
-      <h2>Notebooks</h2>
-      <button type="button" class="nb-new" id="notebookNew"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11"/></svg>New</button>
-    </header>
     <div class="page-tabs segmented nb-tabs" role="tablist" aria-label="Notebook pages" id="nbTabs">
       <button type="button" role="tab" data-page="books" aria-selected="true">Notebooks</button>
       <button type="button" role="tab" data-page="homework" aria-selected="false">Homework</button>
-      <button type="button" role="tab" data-page="smart" aria-selected="false">Smart features</button>
+      <button type="button" role="tab" data-page="smart" aria-selected="false">Smart</button>
     </div>
     <div class="pages nb-pages" id="nbPages">
       <div class="page" data-page="books" role="tabpanel">
-        <div class="nb-folds nb-backup-wrap">
-          <details class="nb-fold" id="backupFold">
-            <summary><span>Back up or move notebooks</span><output id="backupOut"></output></summary>
-            <div class="nb-fold-body">
-              <p class="nb-hint">Chrome, Safari and the Home Screen app each keep their own notebooks. To move them, back up in one and restore in the other. Notebooks are only added, never deleted. Your Gemini key and other keys are never in the file, so type them in again on the other app.</p>
-              <label class="nb-check"><input type="checkbox" id="backupSettings" checked><span>Include my settings (theme, colours, pen and paper, layout)</span></label>
-              <button type="button" class="nb-btn" id="backupMake">Back up everything</button>
-              <button type="button" class="nb-btn" id="backupRestore">Restore from a backup</button>
-              <input type="file" id="backupFile" accept="application/json,.json" hidden>
-              <p class="nb-fine" id="backupNote" aria-live="polite"></p>
-            </div>
-          </details>
-        </div>
-        <label class="nb-searchbox">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.6" cy="8.6" r="5.2"/><path d="m12.6 12.6 4 4"/></svg>
-          <input type="search" class="nb-search" id="notebookSearch" placeholder="Search notebooks" aria-label="Search names, tags and handwriting" autocapitalize="off" autocorrect="off" spellcheck="false">
-        </label>
-        <div class="nb-sort segmented" id="nbSort" role="radiogroup" aria-label="Order notebooks by">
-          <button type="button" role="radio" data-sort="edited">Last edited</button>
-          <button type="button" role="radio" data-sort="opened">Last opened</button>
+        <div class="nb-find">
+          <label class="nb-searchbox">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.6" cy="8.6" r="5.2"/><path d="m12.6 12.6 4 4"/></svg>
+            <input type="search" class="nb-search" id="notebookSearch" placeholder="Search" aria-label="Search names, tags and handwriting" autocapitalize="off" autocorrect="off" spellcheck="false">
+          </label>
+          <button type="button" class="nb-sort" id="nbSortBtn" aria-haspopup="menu" aria-label="Order notebooks by"><span id="nbSortLabel">Last edited</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
         </div>
         <ul class="nb-list" id="notebookList"></ul>
+        <div class="nb-backup" id="backupPanel" hidden>
+          <div class="nb-section-head"><h3>Back up or move notebooks</h3><output id="backupOut"></output></div>
+          <p class="nb-hint">Chrome, Safari and the Home Screen app each keep their own notebooks. To move them, back up in one and restore in the other. Notebooks are only added, never deleted. Your Gemini key and other keys are never in the file, so type them in again on the other app.</p>
+          <label class="nb-check"><input type="checkbox" id="backupSettings" checked><span>Include my settings (theme, colours, pen and paper, layout)</span></label>
+          <button type="button" class="nb-btn" id="backupMake">Back up everything</button>
+          <button type="button" class="nb-btn" id="backupRestore">Restore from a backup</button>
+          <input type="file" id="backupFile" accept="application/json,.json" hidden>
+          <p class="nb-fine" id="backupNote" aria-live="polite"></p>
+        </div>
+        <div class="nb-foot">
+          <button type="button" class="nb-new" id="notebookNew"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></i><span>New notebook</span></button>
+          <button type="button" class="nb-act" id="backupBtn" aria-expanded="false" aria-controls="backupPanel" aria-label="Back up or move notebooks" title="Back up or move notebooks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10M8 10l4 4 4-4M4.5 14v4.5h15V14"/></svg></button>
+        </div>
       </div>
       <div class="page" data-page="homework" role="tabpanel">
         <section class="hw-card" aria-label="Homework">
@@ -679,25 +661,24 @@
     <p class="nb-fine" id="matrixBoxHelp"></p>
   </form>
 
-  <section class="settings export-sheet" id="exportSheet" role="dialog" aria-label="Export the board" hidden>
-    <div class="setting">
-      <span class="setting-head">Export the whole board</span>
-      <span class="setting-hint" id="exportNote"></span>
+  <!-- Send this page to a Lumen folder, or save it as a picture or a PDF. -->
+  <section class="settings export-sheet" id="exportSheet" role="dialog" aria-label="Send to Lumen" hidden>
+    <div class="send-title">
+      <h2 id="sendName"></h2>
+      <input type="text" id="sendNameInput" maxlength="80" aria-label="Page name" autocomplete="off" hidden>
+      <button type="button" class="nb-act" id="sendRename" aria-label="Rename this page" title="Rename this page"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12.5 4.5 3 3M4 16l.7-3.3L13.6 3.8a1.4 1.4 0 0 1 2 0l.6.6a1.4 1.4 0 0 1 0 2l-8.9 8.9z"/></svg></button>
     </div>
-    <button type="button" class="tool wide" id="exportPngBtn">Save image (PNG)</button>
-    <button type="button" class="tool wide" id="exportPdfBtn">Save as PDF</button>
-    <button type="button" class="tool wide" id="exportLumenBtn">Send to Lumen</button>
-    <button type="button" class="tool wide" id="openDrawingBtn">Open a drawing from Lumen</button>
-    <input type="file" id="drawingFile" accept=".json,application/json" hidden>
-    <div class="lumen-pick" id="lumenPick" hidden>
-      <div class="setting">
-        <span class="setting-head">Which Lumen folder?</span>
-        <span class="setting-hint" id="lumenSuggest"></span>
-      </div>
-      <div class="lumen-folders" id="lumenFolders" role="list"></div>
-      <button type="button" class="tool wide" id="lumenPickCancel">Cancel</button>
+    <canvas class="send-preview" id="sendPreview" role="img" aria-label="The page as it will be sent"></canvas>
+    <div class="lumen-pick" id="lumenPick">
+      <span class="setting-head">Folder in Lumen</span>
+      <div class="lumen-folders" id="lumenFolders" role="radiogroup" aria-label="Folder in Lumen"></div>
+      <span class="setting-hint" id="lumenSuggest" aria-live="polite"></span>
     </div>
-    <p class="setting-hint">The image goes to the share sheet: Save Image, Files, Messages. The PDF opens a print page with your board and Gemini's steps. Choose Print, then pinch the preview to save it. Send to Lumen asks which Lumen folder the page goes in (with Gemini's suggestion when you have a key), then goes straight to Lumen on your PC when it is connected. Otherwise it saves a .skybridge.json file (a picture plus every stroke): save it to the matching folder in Google Drive › Lumen Inbox, or open it in Lumen with Add a drawing. Open a drawing from Lumen brings one back here to keep writing.</p>
+    <button type="button" class="send-go" id="exportLumenBtn">Send to Lumen</button>
+    <div class="send-more">
+      <button type="button" class="tool" id="exportPngBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M5 17l4.5-4 3 2.5L16 12l4 4"/></svg><span>Save image</span></button>
+      <button type="button" class="tool" id="exportPdfBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7l4 4v13H7zM14 3.5v4h4"/></svg><span>Save PDF</span></button>
+    </div>
   </section>
 
   <section class="offline" id="offline" role="alert" hidden>
@@ -765,6 +746,7 @@
   <script src="./images.js"></script>
   <script src="./mathcanvas.js"></script>
   <script src="./homework-colors.js"></script>
+  <script src="./controls.js"></script>
   <script src="./pad.js"></script>
   <script src="./matrixbox.js"></script>
   <script src="./effects.js"></script>

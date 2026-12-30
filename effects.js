@@ -386,15 +386,15 @@
     ui.kRow = document.createElement("label");
     ui.kRow.className = "setting";
     ui.kRow.innerHTML = '<span class="setting-head">How much <output></output></span><input type="range" min="10" max="100" step="5">';
-    ui.k = ui.kRow.querySelector("input"); ui.kOut = ui.kRow.querySelector("output");
+    ui.k = ui.kRow.querySelector("input"); window.SkybridgeControls?.scrub(ui.k); ui.kOut = ui.kRow.querySelector("output");
     ui.k.addEventListener("input", () => { state.k = Number(ui.k.value) / 100; save(); paint(); if (reduced?.matches) sync(); });
     ui.stormRow = document.createElement("div");
     ui.stormRow.className = "fx-storm";
     ui.thunder = document.createElement("button");
-    ui.thunder.type = "button"; ui.thunder.className = "tool"; ui.thunder.textContent = "Thunderstorm";
+    ui.thunder.type = "button"; ui.thunder.className = "tool wide"; ui.thunder.textContent = "Thunderstorm";
     ui.thunder.addEventListener("click", () => setThunder(!state.thunder));
     ui.sound = document.createElement("button");
-    ui.sound.type = "button"; ui.sound.className = "tool"; ui.sound.textContent = "Thunder sound";
+    ui.sound.type = "button"; ui.sound.className = "tool wide"; ui.sound.textContent = "Thunder sound";
     ui.sound.addEventListener("click", () => setSound(!state.sound));
     ui.stormHint = document.createElement("p"); ui.stormHint.className = "setting-hint";
     ui.stormRow.append(ui.thunder, ui.sound, ui.stormHint);
