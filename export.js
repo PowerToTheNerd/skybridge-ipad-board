@@ -66,6 +66,8 @@
   }
 
   function paint(target, width, height, scale, paper, dots, offsetX, offsetY, style = "dots", spacing = DOT_SPACING) {
+    // Papers with their own lines or picture (papers.js) draw themselves.
+    if (window.SkybridgePapers?.paint(target, pad.settings.paper, { width, height, k: scale, x: offsetX, y: offsetY, size: spacing, line: scale })) return;
     target.fillStyle = paper;
     target.fillRect(0, 0, width, height);
     if (!dots || style === "none") return;
@@ -406,7 +408,12 @@
         meta,
         strokes,
         view: page?.view || { x: 0, y: 0, zoom: 1 },
-        paper: { color: pad.cssColor("paper"), grid: pad.settings.grid, gridSize: pad.settings.gridSize },
+        paper: {
+          name: pad.settings.paper,
+          color: pad.cssColor("paper"),
+          grid: window.SkybridgePapers?.get(pad.settings.paper)?.near[1] || pad.settings.grid,
+          gridSize: pad.settings.gridSize,
+        },
       },
       pictures: pics,
     };

@@ -21,6 +21,7 @@
     white: "Soft white",
     cream: "Cream",
     custom: "Your paper",
+    ...Object.fromEntries(Object.entries(window.SkybridgePapers?.PAPERS || {}).map(([key, paper]) => [key, paper.label])),
   };
   // App colour: Lumen's dark and light looks, four plain colours and one of your own. Every bar, panel and menu follows it; the ink and
   // the paper keep their own colours.
@@ -92,6 +93,8 @@
     tidy: document.getElementById("tidyBtn"),
     preview: document.getElementById("preview"),
     papers: document.getElementById("papers"),
+    paperCanvas: document.getElementById("paperCanvas"),
+    gridRow: document.getElementById("gridRow"),
     themes: document.getElementById("themes"),
     labList: document.getElementById("labList"),
     cardFont: document.getElementById("cardFont"),
@@ -755,6 +758,8 @@
       target.width = Math.round(width * ratio);
       target.height = Math.round(height * ratio);
     }
+    paperStale = true;
+    drawPaper();
     rebuildBase();
     paint();
     sendView();
@@ -1549,6 +1554,35 @@
   // Moving the board
   // ---------------------------------------------------------------------------
   let viewFrame = 0;
+  // Papers with their own drawing (papers.js) sit on a canvas under the ink, drawn again only when it would change.
+  let paperStale = true;
+  let paperDrawn = "";
+  function drawPaper() {
+    const paper = ownPaper();
+    el.paperCanvas.hidden = !paper;
+    if (!paper) {
+      if (paperDrawn) {
+        el.paperCanvas.width = el.paperCanvas.height = 1; // give the memory back
+        window.SkybridgePapers?.forget();
+        paperDrawn = "";
+      }
+      return;
+    }
+    const { width, height } = el.canvas;
+    const still = paper.kind === "scene";
+    const now = [settings.paper, width, height, still ? "" : settings.gridSize].join("|");
+    if (now === paperDrawn && (still || !paperStale)) return;
+    if (el.paperCanvas.width !== width || el.paperCanvas.height !== height) {
+      el.paperCanvas.width = width;
+      el.paperCanvas.height = height;
+    }
+    const slide = fxOn("parallax") ? 0.9 : 1;
+    window.SkybridgePapers.paint(el.paperCanvas.getContext("2d", { alpha: false }), settings.paper, {
+      width, height, k: ratio * view.zoom, x: view.x * slide, y: view.y * slide, size: settings.gridSize, line: ratio,
+    });
+    paperDrawn = now;
+    paperStale = false;
+  }
   let viewQuick = false;
   let viewSent = 0;
 
@@ -1568,6 +1602,7 @@
     // The dot grid moves and scales with the board so it feels like paper sliding.
     gridPosition();
     el.stage.style.backgroundSize = `${settings.gridSize * view.zoom}px ${settings.gridSize * view.zoom}px`;
+    paperStale = true;
     renderZoomPill();
     queueSave(1500, true);
     if (!viewFrame) {
@@ -1575,6 +1610,7 @@
         viewFrame = 0;
         if (viewQuick) followView();
         else rebuildBase();
+        drawPaper();
         paint();
         positionLasso();
         sendView();
@@ -2839,6 +2875,8 @@
   function isDarkPaper() {
     return luma(hexRgb(settings.paper === "custom" ? settings.paperColor : (cssColor("paper") || "#0d1613"))) < 0.5;
   }
+  // Set when the paper brings its own lines or picture; the plain ones use the pattern chosen below them.
+  const ownPaper = () => window.SkybridgePapers?.get(settings.paper) || null;
   const PAPER_VARS = ["paper", "grid", "ink", "mark-1", "mark-2", "mark-3", "grain-opacity"];
   function applyPaper() {
     const root = document.documentElement.style;
@@ -2851,6 +2889,13 @@
       root.setProperty("--mark-2", dark ? "#d8d89a" : "#94690f");
       root.setProperty("--mark-3", dark ? "#e38f8f" : "#b23a30");
       root.setProperty("--grain-opacity", dark ? "0.35" : "0.4");
+    } else if (ownPaper()) {
+      const paper = ownPaper();
+      root.setProperty("--paper", paper.paper);
+      root.setProperty("--grid", paper.grid);
+      root.setProperty("--ink", paper.ink);
+      paper.marks.forEach((colour, i) => root.setProperty(`--mark-${i + 1}`, colour));
+      root.setProperty("--grain-opacity", String(paper.grain));
     } else {
       PAPER_VARS.forEach((name) => root.removeProperty(`--${name}`));
     }
@@ -2989,26 +3034,31 @@
 
   function paintPaper() {
     const line = cssColor("grid");
-    const pattern = {
+    const own = ownPaper();
+    const patterns = {
       none: "none",
       dots: `radial-gradient(circle, ${line} 1.25px, transparent 1.7px)`,
       square: `linear-gradient(to right, ${line} 1px, transparent 1px), linear-gradient(to bottom, ${line} 1px, transparent 1px)`,
       lined: `linear-gradient(to bottom, ${line} 1px, transparent 1px)`,
-    }[settings.grid];
-    for (const target of [el.stage, el.geminiBoard]) {
-      target.style.backgroundImage = pattern;
-    }
+    };
+    // Gemini's own board scrolls by itself, so it shows the paper's colour with the nearest plain pattern.
+    el.stage.style.backgroundImage = own ? "none" : patterns[settings.grid];
+    el.geminiBoard.style.backgroundImage = patterns[own ? own.near[1] : settings.grid];
     el.geminiBoard.style.backgroundSize = `${settings.gridSize}px ${settings.gridSize}px`;
     el.stage.style.backgroundSize = `${settings.gridSize * view.zoom}px ${settings.gridSize * view.zoom}px`;
     el.stage.style.backgroundColor = cssColor("paper");
     el.geminiPane.style.backgroundColor = cssColor("paper");
+    paperStale = true;
+    drawPaper();
     renderOpacity();
   }
 
   function sendPaper() {
     // The PC only knows its own papers, so your paper shows there as the nearest dark or light one.
-    const pcPaper = settings.paper === "custom" ? (isDarkPaper() ? "black" : "white") : settings.paper;
-    send({ t: "paper", paper: pcPaper, grid: settings.grid !== "none", gridStyle: settings.grid, gridSize: settings.gridSize, grain: settings.grain, smooth: settings.smooth });
+    const own = ownPaper();
+    const pcPaper = own ? own.near[0] : settings.paper === "custom" ? (isDarkPaper() ? "black" : "white") : settings.paper;
+    const pcGrid = own ? own.near[1] : settings.grid;
+    send({ t: "paper", paper: pcPaper, grid: pcGrid !== "none", gridStyle: pcGrid, gridSize: settings.gridSize, grain: settings.grain, smooth: settings.smooth });
   }
 
   function renderSettings() {
@@ -3028,8 +3078,10 @@
     paintPaper();
     el.gridStyles.forEach((button) => button.setAttribute("aria-checked", String(button.dataset.grid === settings.grid)));
     el.gridSizeInput.value = settings.gridSize;
-    el.gridSizeOut.textContent = `${settings.gridSize} px`;
-    el.gridSizeRow.hidden = settings.grid === "none";
+    const own = ownPaper();
+    el.gridSizeOut.textContent = own ? `${Math.round(settings.gridSize / 24 * 100)}%` : `${settings.gridSize} px`;
+    el.gridRow.hidden = Boolean(own);
+    el.gridSizeRow.hidden = own ? own.kind === "scene" : settings.grid === "none";
     el.grain.setAttribute("aria-pressed", String(settings.grain));
     el.widthInput.value = settings.width;
     el.widthOut.textContent = Number(settings.width).toFixed(1);
@@ -3068,8 +3120,19 @@
     button.setAttribute("role", "radio");
     button.setAttribute("aria-label", label);
     button.title = label;
-    // Each swatch shows its own paper colour (your own paper shows the colour wheel).
-    if (key === "custom") paintFill(button, "conic-gradient(#f66, #fd6, #6d8, #6df, #86f, #f6c, #f66)");
+    // Each swatch shows its own paper colour (your own paper shows the colour wheel), and the drawn papers a small picture.
+    const drawn = window.SkybridgePapers?.get(key);
+    if (drawn) {
+      button.className = "paper-tile";
+      const picture = document.createElement("canvas");
+      picture.width = 164;
+      picture.height = 116;
+      picture.setAttribute("aria-hidden", "true");
+      const name = document.createElement("span");
+      name.textContent = label;
+      button.removeAttribute("title");
+      button.append(picture, name);
+    } else if (key === "custom") paintFill(button, "conic-gradient(#f66, #fd6, #6d8, #6df, #86f, #f6c, #f66)");
     else {
       document.documentElement.dataset.paper = key;
       paintFill(button, cssColor("paper"));
@@ -3083,8 +3146,26 @@
       paint();
       if (key === "custom") setSettingsOpen(true);
     });
-    el.papers.append(button);
+    document.getElementById(drawn ? (drawn.kind === "work" ? "paperWork" : "paperScenes") : "paperPlain").append(button);
   });
+
+  // The small pictures are drawn the first time the Paper page is looked at, one a frame, so starting up stays quick.
+  let tilesDrawn = false;
+  function drawPaperTiles() {
+    if (tilesDrawn) return;
+    tilesDrawn = true;
+    const tiles = [...el.papers.querySelectorAll(".paper-tile")];
+    const views = { polar: { x: 401, y: 260, k: 0.47 }, story: { x: 60, y: 30, k: 0.4 }, study: { x: 90, y: -10, k: 0.34 }, music: { x: 0, y: 48, k: 0.4 }, notebook: { x: 80, y: 8, k: 0.95 } };
+    const next = () => {
+      const tile = tiles.shift();
+      if (!tile) return;
+      const picture = tile.querySelector("canvas");
+      const at = { x: 6, y: 6, k: 1.1, ...views[tile.dataset.paper] };
+      window.SkybridgePapers.paint(picture.getContext("2d"), tile.dataset.paper, { width: picture.width, height: picture.height, size: 24, line: 1.4, ...at });
+      requestAnimationFrame(next);
+    };
+    next();
+  }
 
   const themeSwatch = (key) => ({
     lumen: "linear-gradient(135deg, #1b1f2a 50%, #22b8d6 50%)",
@@ -3401,6 +3482,7 @@
     el.settingsBtn.setAttribute("aria-pressed", String(open));
     if (open) {
       renderPreview();
+      drawPaperTiles();
       document.getElementById("exportSheet").hidden = true;
       el.colorSheet.hidden = true;
     }

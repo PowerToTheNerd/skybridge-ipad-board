@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="skybridge-hosted" content="1">
-  <meta name="skybridge-build" content="2026.12.30-opacity-slider">
+  <meta name="skybridge-build" content="2026.12.31-papers">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -139,6 +139,7 @@
   <div class="palette" id="palette" role="toolbar" aria-label="Palette"></div>
 
   <main class="stage" id="stage" data-problem-stage>
+    <canvas class="paper-layer" id="paperCanvas" aria-hidden="true" hidden></canvas>
     <canvas id="canvas" aria-label="Your board. Write with Apple Pencil; it appears on My board on your PC."></canvas>
     <canvas class="wet-layer" id="wetCanvas" aria-hidden="true"></canvas>
     <!-- Lasso selection: drag the box to move, a corner to resize. -->
@@ -273,20 +274,18 @@
       <div class="page" data-page="paper" role="tabpanel">
     <div class="setting">
       <span class="setting-head">Paper</span>
-      <div class="papers" role="radiogroup" aria-label="Paper colour" id="papers"></div>
+      <div class="paper-choice" role="radiogroup" aria-label="Paper" id="papers">
+        <div class="papers" id="paperPlain"></div>
+        <div class="paper-tiles" id="paperWork"></div>
+        <span class="setting-head">Scenes</span>
+        <div class="paper-tiles" id="paperScenes"></div>
+      </div>
       <div class="hsv theme-picker" id="paperPicker" hidden>
         <div class="hsv-sv" id="paperSV" role="slider" aria-label="Paper shade"><i id="paperSVKnob"></i></div>
         <div class="hsv-hue" id="paperHue" role="slider" aria-label="Paper hue"><i id="paperHueKnob"></i></div>
         <div class="hsv-row"><span class="hsv-chip" id="paperChip"></span><span class="hsv-note">Your paper colour</span></div>
       </div>
-      <span class="setting-head">App colour</span>
-      <div class="papers" role="radiogroup" aria-label="App colour" id="themes"></div>
-      <div class="hsv theme-picker" id="themePicker" hidden>
-        <div class="hsv-sv" id="themeSV" role="slider" aria-label="App colour shade"><i id="themeSVKnob"></i></div>
-        <div class="hsv-hue" id="themeHue" role="slider" aria-label="App colour hue"><i id="themeHueKnob"></i></div>
-        <div class="hsv-row"><span class="hsv-chip" id="themeChip"></span><span class="hsv-note">Your app colour</span></div>
-      </div>
-      <div class="grid-row">
+      <div class="grid-row" id="gridRow">
         <div class="segmented grid-styles" role="radiogroup" aria-label="Paper pattern" id="gridStyles">
           <button type="button" role="radio" data-grid="none" aria-label="Blank paper" title="Blank">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="4.5" width="15" height="15" rx="2.5" /></svg>
@@ -307,6 +306,13 @@
         <span class="setting-head">Spacing <output id="gridSizeOut"></output></span>
         <input type="range" id="gridSizeInput" min="12" max="48" step="2">
       </label>
+      <span class="setting-head">App colour</span>
+      <div class="papers" role="radiogroup" aria-label="App colour" id="themes"></div>
+      <div class="hsv theme-picker" id="themePicker" hidden>
+        <div class="hsv-sv" id="themeSV" role="slider" aria-label="App colour shade"><i id="themeSVKnob"></i></div>
+        <div class="hsv-hue" id="themeHue" role="slider" aria-label="App colour hue"><i id="themeHueKnob"></i></div>
+        <div class="hsv-row"><span class="hsv-chip" id="themeChip"></span><span class="hsv-note">Your app colour</span></div>
+      </div>
     </div>
     <button type="button" class="tool wide" id="recenterBtn">Back to the start, at 100%</button>
       </div>
@@ -757,6 +763,7 @@
   <script src="./mathcanvas.js"></script>
   <script src="./homework-colors.js"></script>
   <script src="./controls.js"></script>
+  <script src="./papers.js"></script>
   <script src="./pad.js"></script>
   <script src="./matrixbox.js"></script>
   <script src="./effects.js"></script>
