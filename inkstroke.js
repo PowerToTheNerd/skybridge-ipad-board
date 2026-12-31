@@ -199,6 +199,8 @@
   function fill(target, stroke, scale = 1) {
     if (stroke.area) return areaFill(target, stroke, scale);
     if (stroke.hl) return marker(target, stroke, scale);
+    // A see-through pen (stroke.op, 0.1 to 0.9; none is solid). The stroke is one filled shape, so it never darkens where it crosses itself.
+    if (stroke.op > 0 && stroke.op < 1) target.globalAlpha *= stroke.op;
     const freehand = window.PerfectFreehand;
     if (!freehand) return false;
     const nib = nibOf(stroke);
@@ -338,7 +340,7 @@
     if (Math.abs(angle - nearest) < (8 * Math.PI) / 180) {
       b = [a[0] + Math.cos(nearest) * length, a[1] + Math.sin(nearest) * length];
     }
-    return densify([a, b]);
+    return [a, b];
   }
 
   // A tall stroke whose two ends sit at its top and bottom, open to one side: [ ] ( ).
@@ -581,7 +583,7 @@
     if (Math.abs(heading - nearest) < LEVEL) end = [a[0] + Math.cos(nearest) * shaft, a[1] + Math.sin(nearest) * shaft];
     const aim = Math.abs(heading - nearest) < LEVEL ? nearest : heading;
     const wing = (side) => [end[0] + Math.cos(aim + Math.PI + side * angle) * length, end[1] + Math.sin(aim + Math.PI + side * angle) * length];
-    return densify([a, end, wing(1), end, wing(-1)]);
+    return [a, end, wing(1), end, wing(-1)];
   }
 
   // Recognises a stroke: { kind, points } with clean points, or null to leave it as drawn.
@@ -594,16 +596,42 @@
     const diag = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
     if (opts.minSize && diag < opts.minSize) return null;
     const line = snapLine(points);
-    if (line) return { kind: "line", points: line };
+    if (line) return { kind: "line", points: densify(line), corners: line };
     const closed = snapClosed(points, diag, opts.careful ? 0.7 : 1);
     if (closed) return closed;
     const arrow = snapArrow(points, diag);
-    if (arrow) return { kind: "arrow", points: arrow };
+    if (arrow) return { kind: "arrow", points: densify(arrow), corners: arrow };
     const bracket = snapBracket(points);
     return bracket ? { kind: "bracket", points: bracket } : null;
   }
 
   // Returns clean points for a recognised shape, or null to leave the stroke as drawn.
+  // While the pen is still down after a line or arrow snapped, its end follows the pen and its start stays put.
+  // adjust(found, from, slop) is null for the other shapes; else call it with each pen position for the new points,
+  // or null while the pen has not really moved (a resting hand, or the wobble of lifting off).
+  const ADJUST_LEVEL = (3 * Math.PI) / 180; // smaller than when snapping, so a slight slope can still be aimed
+  function adjust(found, from, slop = 4) {
+    if (!found?.corners) return null;
+    const [start, end] = found.corners;
+    const length = dist(start, end);
+    const angle = Math.atan2(end[1] - start[1], end[0] - start[0]);
+    let moved = false;
+    return (pen) => {
+      if (!moved && dist(from, pen) <= slop) return null;
+      moved = true;
+      const to = [end[0] + pen[0] - from[0], end[1] + pen[1] - from[1]];
+      const reach = Math.max(4, dist(start, to));
+      let aim = Math.atan2(to[1] - start[1], to[0] - start[0]);
+      const nearest = Math.round(aim / (Math.PI / 2)) * (Math.PI / 2);
+      if (Math.abs(aim - nearest) < ADJUST_LEVEL) aim = nearest;
+      const scale = reach / length;
+      const [cos, sin] = [Math.cos(aim - angle) * scale, Math.sin(aim - angle) * scale];
+      return densify(found.corners.map(([x, y]) => {
+        const [dx, dy] = [x - start[0], y - start[1]];
+        return [start[0] + dx * cos - dy * sin, start[1] + dx * sin + dy * cos];
+      }));
+    };
+  }
   function snap(points, opts) {
     const found = snapKind(points, opts);
     // Snapped shapes carry no pressure: they are as thick as the Width setting says, every time.
@@ -653,7 +681,7 @@
       for (const stroke of walls) {
         draw.save();
         draw.translate(-x0 * scale, -y0 * scale);
-        if (!fill(draw, { ...stroke, nib: undefined, done: true }, scale)) {
+        if (!fill(draw, { ...stroke, nib: undefined, op: undefined, done: true }, scale)) {
           draw.lineWidth = Math.max(stroke.width || 2, cell) * scale;
           draw.beginPath();
           stroke.points.forEach(([x, y], i) => (i ? draw.lineTo(x * scale, y * scale) : draw.moveTo(x * scale, y * scale)));
@@ -1033,5 +1061,5 @@
     return on;
   }
 
-  window.SkybridgeInk = { fill, snap, snapKind, regionAt, hold, PALETTE, colorOn, penColorOn, paperOf, isHex, layered, scribble, crossed, rubbed, inside, bounds, NIBS, setSmoothing, tidy, DEFAULT_SMOOTHING };
+  window.SkybridgeInk = { fill, snap, snapKind, adjust, regionAt, hold, PALETTE, colorOn, penColorOn, paperOf, isHex, layered, scribble, crossed, rubbed, inside, bounds, NIBS, setSmoothing, tidy, DEFAULT_SMOOTHING };
 })();

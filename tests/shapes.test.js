@@ -86,3 +86,20 @@ run("snap() returns plain [x, y] points", () => {
   const points = Ink.snap(ellipse(200, 200, 60, 60).map((p) => [...p, 0.5]));
   assert.ok(points.length > 20 && points.every((p) => p.length === 2));
 });
+
+run("a held line or arrow follows the pen from its fixed start; other shapes stay", () => {
+  const found = Ink.snapKind(line([100, 100], [300, 160]));
+  const move = Ink.adjust(found, [300, 160], 4);
+  assert.equal(move([302, 161]), null, "a resting hand changes nothing");
+  const shorter = move([200, 220]);
+  assert.deepEqual([...shorter[0]], [100, 100]);
+  assert.ok(Math.hypot(shorter.at(-1)[0] - 200, shorter.at(-1)[1] - 220) < 0.5, "the end is under the pen");
+  assert.equal(move([400, 105]).at(-1)[1], 100, "nearly level is made level");
+  assert.ok(move([100, 100]).length >= 2, "back at the start it is still a line");
+  const arrow = Ink.snapKind(path([100, 100], [300, 100], [262, 78], [300, 100], [262, 122]));
+  assert.equal(arrow.kind, "arrow");
+  const turned = Ink.adjust(arrow, [262, 122], 4)([262, 322]);
+  assert.deepEqual([...turned[0]], [100, 100]);
+  assert.ok(turned.some((p) => Math.hypot(p[0] - 300, p[1] - 300) < 2), "the tip moved by as much as the pen did");
+  assert.equal(Ink.adjust(Ink.snapKind(ellipse(200, 200, 60, 58)), [0, 0]), null);
+});

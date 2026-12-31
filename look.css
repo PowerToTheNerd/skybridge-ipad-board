@@ -367,3 +367,20 @@ html, body { font-family: var(--ui-font); }
 /* These sit on the paper, not on a pane, so they follow the ink: a light look over dark paper stays readable. */
 .gemini-head, .gemini .placeholder-hint { color: color-mix(in oklab, var(--ink) 68%, var(--paper)); }
 :root[data-moving="on"] :is(.rail, .palette, .corner-pill) { outline-color: var(--ink); }
+
+/* ---- pen opacity: a slim slider that folds open at the right edge while the pen is in use ------------ */
+.opacity { position: fixed; z-index: 28; right: max(14px, env(safe-area-inset-right)); width: 56px; border-radius: 18px; background: var(--pane); box-shadow: var(--rim), var(--pane-shadow); overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+.opacity[hidden] { display: none; }
+.opacity .opacity-head { display: grid; justify-items: center; gap: 4px; width: 100%; padding: 6px 0 5px; border: 0; background: none; color: var(--text); }
+.opacity-head canvas { width: 44px; height: 30px; border-radius: 12px; background: var(--paper); }
+.opacity-head b { font: 600 13px var(--ui-font); font-variant-numeric: tabular-nums; }
+.opacity-head svg { width: 14px; height: 10px; fill: none; stroke: var(--muted); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; transition: transform var(--quick); }
+.opacity[data-open="true"] .opacity-head svg { transform: rotate(180deg); }
+.opacity-fold { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 200ms ease-out; }
+.opacity[data-open="true"] .opacity-fold { grid-template-rows: 1fr; }
+.opacity-body { min-height: 0; overflow: hidden; }
+/* The track is the page's own paper under the pen's colour, one band for each step. */
+.opacity-slider { position: relative; height: calc(var(--step, 19px) * 10); margin: 3px 6px 6px; border-radius: 12px; background-color: var(--paper); box-shadow: inset 0 0 0 1px rgba(var(--wash-rgb), 0.12); cursor: pointer; }
+.opacity-slider:focus-visible { outline: 2px solid rgba(var(--acc-rgb), 0.75); outline-offset: -2px; }
+.opacity-slider i { position: absolute; left: 3px; right: 3px; top: calc(var(--at, 0) * var(--step, 19px)); height: var(--step, 19px); border-radius: 9px; box-shadow: inset 0 0 0 2.5px var(--accent), 0 0 0 1.5px var(--lo); pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .opacity-fold, .opacity-head svg { transition: none; } }

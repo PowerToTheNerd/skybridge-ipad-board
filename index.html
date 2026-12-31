@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="skybridge-hosted" content="1">
-  <meta name="skybridge-build" content="2026.12.30-lumen-look">
+  <meta name="skybridge-build" content="2026.12.30-opacity-slider">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -698,6 +698,16 @@
     <button type="button" class="tool" id="muteBtn" aria-pressed="false">Mute</button>
     <button type="button" class="tool" id="doneBtn">Done speaking</button>
   </div>
+
+  <section class="opacity" id="opacity" aria-label="Pen opacity" data-open="false">
+    <button type="button" class="opacity-head" id="opacityBtn" aria-expanded="false" aria-controls="opacitySlider" aria-label="Pen opacity" title="Pen opacity">
+      <canvas aria-hidden="true"></canvas><b id="opacityOut">100%</b>
+      <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 5l4 4 4-4"/></svg>
+    </button>
+    <div class="opacity-fold"><div class="opacity-body">
+      <div class="opacity-slider" id="opacitySlider" role="slider" tabindex="0" aria-label="Pen opacity" aria-orientation="vertical" aria-valuemin="10" aria-valuemax="100"><i></i></div>
+    </div></div>
+  </section>
 
   <div class="corner-pill" id="cornerPill">
     <button type="button" class="zoom-pill" id="zoomPill" hidden aria-label="Back to the start at 100%"></button>

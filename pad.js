@@ -26,7 +26,7 @@
   // the paper keep their own colours.
   const THEMES = { lumen: "Lumen dark", lumenlight: "Lumen light", black: "Black", white: "White", green: "Green", purple: "Purple", custom: "Your colour" };
   const THEME_HUES = { lumen: 224, lumenlight: 218, black: 210, white: 215, green: 156, purple: 265 };
-  const DEFAULTS = { width: 2.6, pressure: 100, smooth: 80, tidy: true, eraser: 26, sv: 2, pen: "ink", nib: "ink", nibs: {}, recent: [], palette: [], rail: true, paper: "night", theme: "lumen", look: 1, accent: "#7c5cd6", paperColor: "#2d3b57", fxs: {}, card: {}, page: "pen", finger: "move", palm: true, penSeen: false, clock: true, weather: false, wxAt: null, grid: "dots", gridSize: 24, grain: true, layout: "mine", areaPad: 24, mode: "math", dock: {} };
+  const DEFAULTS = { width: 2.6, pressure: 100, smooth: 80, tidy: true, eraser: 26, sv: 2, pen: "ink", nib: "ink", nibs: {}, opacity: 100, opacityOpen: false, recent: [], palette: [], rail: true, paper: "night", theme: "lumen", look: 1, accent: "#7c5cd6", paperColor: "#2d3b57", fxs: {}, card: {}, page: "pen", finger: "move", palm: true, penSeen: false, clock: true, weather: false, wxAt: null, grid: "dots", gridSize: 24, grain: true, layout: "mine", areaPad: 24, mode: "math", dock: {} };
   const LAYOUTS = ["mine", "both", "gemini"];
 
   const el = {
@@ -298,6 +298,9 @@
   // Pen types (inkstroke.js NIBS): "ink" is the ordinary pen. Each type remembers its own thickness and colour.
   const NIB_NAMES = ["ink", ...Object.keys(window.SkybridgeInk?.NIBS || {})];
   if (!NIB_NAMES.includes(settings.nib)) settings.nib = "ink";
+  // Pen opacity goes in steps of 10, from 100 (solid) to 10. A see-through stroke is saved with `op` (see inkstroke.js).
+  const OPACITY_STEPS = [100, 90, 80, 70, 60, 50, 40, 30, 20, 10];
+  if (!OPACITY_STEPS.includes(settings.opacity)) settings.opacity = 100;
   if (!settings.nibs || typeof settings.nibs !== "object" || Array.isArray(settings.nibs)) settings.nibs = {};
   // The palette at the bottom left holds the colours kept on purpose (it replaces the earlier "Saved" row).
   const PALETTE_START = ["ink", "#e5484d", "#f5a524", "#3fb950", "#3b82f6", "#a371f7"];
@@ -1229,14 +1232,17 @@
     updateButtons();
   });
 
+  let geminiAdjust = null; // follows the pen while a snapped line is still held, see adjustLine()
   const holdGemini = window.SkybridgeInk?.hold(() => {
     if (!geminiCurrent || geminiCurrent.eraser || geminiCurrent.clean) return;
-    const shaped = window.SkybridgeInk.snap(geminiCurrent.points);
-    if (!shaped) return;
+    const found = window.SkybridgeInk.snapKind(geminiCurrent.points);
+    if (!found) return;
+    const shaped = found.points.map(([x, y]) => [x, y]);
+    geminiAdjust = window.SkybridgeInk.adjust(found, geminiCurrent.points[geminiCurrent.points.length - 1], 4 / geminiScale);
     if (geminiFlushFrame) cancelAnimationFrame(geminiFlushFrame);
     geminiFlushFrame = 0;
     geminiPending = [];
-    Object.assign(geminiCurrent, { points: shaped, sim: true, clean: true });
+    Object.assign(geminiCurrent, { points: shaped, sim: true, clean: true, tail: null });
     send({ t: "gi-set", id: geminiCurrent.id, p: shaped });
     scheduleGeminiPaint();
   });
@@ -1255,7 +1261,15 @@
       return;
     }
     if (moveRub("gemini", event, geminiPointPlain)) return;
-    if (!geminiCurrent || event.pointerId !== geminiPointer || geminiCurrent.clean) return;
+    if (!geminiCurrent || event.pointerId !== geminiPointer) return;
+    if (geminiCurrent.clean) {
+      const points = geminiAdjust?.(geminiPoint(event));
+      if (!points) return;
+      geminiCurrent.points = points;
+      sendShape("gi-set", geminiCurrent);
+      scheduleGeminiPaint();
+      return;
+    }
     const samples = event.getCoalescedEvents?.() || [event];
     for (const sample of samples.length ? samples : [event]) {
       const point = geminiPoint(sample);
@@ -1284,6 +1298,8 @@
     holdGemini?.stop();
     if (geminiFlushFrame) cancelAnimationFrame(geminiFlushFrame);
     flushGemini();
+    geminiAdjust = null;
+    flushShape();
     send({ t: "gi-end", id: geminiCurrent.id });
     const stroke = geminiCurrent;
     stroke.tail = null;
@@ -1595,6 +1611,7 @@
   // set in Pen & paper). A resting palm is ignored while the Pencil writes.
   // ---------------------------------------------------------------------------
   let pen = "ink"; // pen colour (restored below once the palette exists)
+  let opacityReady = false; // the pen opacity menu is built further down
   let tool = "pen"; // pen, marker (highlighter), eraser, lasso, area (export box) or matrix (brackets; stays until another tool is picked)
   let slot = -1; // the palette slot being edited: the one whose colour is the pen's
   let beforeEraser = "pen";
@@ -1791,17 +1808,34 @@
     updateButtons();
   });
 
+  // A snapped line or arrow that is still held keeps its start, and its end follows the pen until it lifts.
+  // The PC hears of it about 25 times a second, and always gets where it ended up.
+  let adjustLine = null;
+  let shapeTimer = 0;
+  let shapeDue = null;
+  function sendShape(type, stroke) {
+    shapeDue = { t: type, id: stroke.id, p: stroke.points };
+    if (!shapeTimer) shapeTimer = setTimeout(flushShape, 40);
+  }
+  function flushShape() {
+    clearTimeout(shapeTimer);
+    shapeTimer = 0;
+    if (shapeDue) send(shapeDue);
+    shapeDue = null;
+  }
+
   // Hold the pen still at the end of a stroke to straighten it into a line or bracket.
   const holdStill = window.SkybridgeInk?.hold(() => {
     if (!current || current.eraser || current.clean) return;
     const found = window.SkybridgeInk.snapKind(current.points);
     if (!found) return;
     const shaped = found.points.map(([x, y]) => [x, y]);
+    adjustLine = window.SkybridgeInk.adjust(found, current.points[current.points.length - 1], 4 / view.zoom);
     const drawn = { id: current.id, points: current.points.map((point) => [...point]), sim: current.sim };
     if (flushFrame) cancelAnimationFrame(flushFrame);
     flushFrame = 0;
     pending = [];
-    Object.assign(current, { points: shaped, sim: true, clean: true });
+    Object.assign(current, { points: shaped, sim: true, clean: true, tail: null });
     send({ t: "set", id: current.id, p: shaped });
     schedulePaint();
     // A line or bracket is what holding is for; a new shape says what it guessed and can be put back as drawn.
@@ -1837,7 +1871,15 @@
       return;
     }
     if (moveRub("mine", event, (sample) => pointFrom(sample).slice(0, 2))) return;
-    if (!current || event.pointerId !== pointerId || current.clean) return;
+    if (!current || event.pointerId !== pointerId) return;
+    if (current.clean) {
+      const points = adjustLine?.(pointFrom(event));
+      if (!points) return;
+      current.points = points;
+      sendShape("set", current);
+      schedulePaint();
+      return;
+    }
     const samples = event.getCoalescedEvents?.() || [event];
     for (const sample of samples.length ? samples : [event]) {
       const point = pointFrom(sample);
@@ -1866,6 +1908,8 @@
     holdStill?.stop();
     if (flushFrame) cancelAnimationFrame(flushFrame);
     flush();
+    adjustLine = null;
+    flushShape();
     const id = current.id;
     const stroke = current;
     stroke.tail = null;
@@ -1924,6 +1968,7 @@
     el.tools.forEach((button) => button.setAttribute("aria-pressed", String(tool === button.dataset.tool)));
     el.colorBtn.setAttribute("aria-pressed", String((tool === "pen" || tool === "marker") && pen !== "ink"));
     paintColors();
+    renderOpacity();
   }
 
   // The colour button shows the pen's colour once one is picked from the sheet, else a hint of many.
@@ -2263,7 +2308,8 @@
 
   // ---- Pen types: a nib other than the ordinary pen is saved on each stroke as `nib` (see inkstroke.js) ----
   function nibOf(eraser, marker) {
-    return !eraser && !marker && settings.nib !== "ink" ? { nib: settings.nib } : null;
+    if (eraser || marker) return null;
+    return { ...(settings.nib !== "ink" ? { nib: settings.nib } : null), ...(settings.opacity < 100 ? { op: settings.opacity / 100 } : null) };
   }
   const rememberNib = () => { settings.nibs[settings.nib] = { w: settings.width, c: pen }; };
   const nibLabel = (name) => (name === "ink" ? "Pen" : window.SkybridgeInk?.NIBS?.[name]?.label || "Pen");
@@ -2325,6 +2371,75 @@
   });
   renderNibs();
 
+  // ---- Pen opacity: a slim slider at the right edge while the pen is in use. It stays open until it is folded away. ----
+  const opacityBox = document.getElementById("opacity");
+  const opacityBtn = document.getElementById("opacityBtn");
+  const opacitySlider = document.getElementById("opacitySlider");
+  // A piece of the pen's own line on the page's paper, as see-through as it will be drawn.
+  function paintOpacitySample() {
+    const canvas = opacityBtn.firstElementChild;
+    const scale = window.devicePixelRatio || 1;
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    if (!w || !h) return;
+    canvas.width = Math.round(w * scale);
+    canvas.height = Math.round(h * scale);
+    const target = canvas.getContext("2d");
+    target.scale(scale, scale);
+    target.fillStyle = target.strokeStyle = strokeColor(pen);
+    const points = Array.from({ length: 16 }, (_, i) => [8 + (i / 15) * (w - 16), h / 2 + Math.sin((i / 15) * Math.PI * 2) * -4, 0.6]);
+    window.SkybridgeInk?.fill(target, { points, width: 5, sim: false, clean: true, done: true, op: settings.opacity / 100 });
+  }
+  function renderOpacity() {
+    if (!opacityReady) return;
+    const shown = tool === "pen";
+    if (opacityBox.hidden === shown) { opacityBox.hidden = !shown; scheduleDock(); }
+    if (!shown) return;
+    opacityBox.dataset.open = String(settings.opacityOpen);
+    opacityBtn.setAttribute("aria-expanded", String(settings.opacityOpen));
+    opacitySlider.inert = !settings.opacityOpen;
+    opacitySlider.setAttribute("aria-valuenow", String(settings.opacity));
+    opacitySlider.setAttribute("aria-valuetext", `${settings.opacity}%`);
+    opacitySlider.style.setProperty("--at", String(OPACITY_STEPS.indexOf(settings.opacity)));
+    // One band per step in the pen's colour, solid at the top.
+    const ink = strokeColor(pen);
+    const share = 100 / OPACITY_STEPS.length;
+    const bands = OPACITY_STEPS.map((step, i) => `color-mix(in srgb, ${ink} ${step}%, transparent) ${i * share}% ${(i + 1) * share}%`);
+    opacitySlider.style.backgroundImage = `linear-gradient(${bands.join(", ")})`;
+    document.getElementById("opacityOut").textContent = `${settings.opacity}%`;
+    paintOpacitySample();
+  }
+  function setOpacity(step) {
+    if (step === settings.opacity) return;
+    settings.opacity = step;
+    renderOpacity();
+    renderPreview();
+  }
+  const opacityStep = (i) => OPACITY_STEPS[Math.min(OPACITY_STEPS.length - 1, Math.max(0, i))];
+  opacityBtn.addEventListener("click", () => { settings.opacityOpen = !settings.opacityOpen; saveSettings(); renderOpacity(); });
+  let opacityDrag = null;
+  const slideOpacity = (event) => {
+    const box = opacitySlider.getBoundingClientRect();
+    setOpacity(opacityStep(Math.floor(((event.clientY - box.top) / box.height) * OPACITY_STEPS.length)));
+  };
+  opacitySlider.addEventListener("pointerdown", (event) => {
+    if (event.button || opacityDrag !== null) return;
+    opacityDrag = event.pointerId;
+    try { opacitySlider.setPointerCapture(event.pointerId); } catch { /* fine without capture */ }
+    slideOpacity(event);
+  });
+  opacitySlider.addEventListener("pointermove", (event) => { if (event.pointerId === opacityDrag) slideOpacity(event); });
+  for (const type of ["pointerup", "pointercancel"]) {
+    opacitySlider.addEventListener(type, (event) => { if (event.pointerId === opacityDrag) { opacityDrag = null; saveSettings(); } });
+  }
+  opacitySlider.addEventListener("keydown", (event) => {
+    const move = { ArrowDown: 1, ArrowLeft: 1, ArrowUp: -1, ArrowRight: -1 }[event.key];
+    if (!move) return;
+    event.preventDefault();
+    setOpacity(opacityStep(OPACITY_STEPS.indexOf(settings.opacity) + move));
+    saveSettings();
+  });
+
   // ---------------------------------------------------------------------------
   // Pen & paper panel
   // ---------------------------------------------------------------------------
@@ -2349,7 +2464,7 @@
       points.push([16 + t * (width - 32) + noise() * 2, height / 2 + Math.sin(t * Math.PI * 2) * (height / 4) + noise() * 4, pressure]);
     }
     previewCtx.fillStyle = cssColor("ink");
-    window.SkybridgeInk?.fill(previewCtx, { points, width: settings.width, sim: false, ...(settings.nib !== "ink" ? { nib: settings.nib } : null) });
+    window.SkybridgeInk?.fill(previewCtx, { points, width: settings.width, sim: false, ...nibOf(false, false) });
   }
 
   // The paper and its dots are set with resolved colours rather than left to CSS
@@ -2887,6 +3002,7 @@
     el.stage.style.backgroundSize = `${settings.gridSize * view.zoom}px ${settings.gridSize * view.zoom}px`;
     el.stage.style.backgroundColor = cssColor("paper");
     el.geminiPane.style.backgroundColor = cssColor("paper");
+    renderOpacity();
   }
 
   function sendPaper() {
@@ -3120,6 +3236,19 @@
       if (edge === "t") rail.top = `${barBottom + margin + lift}px`;
       else { rail.top = "auto"; rail.bottom = `calc(max(14px, env(safe-area-inset-bottom)) + ${lift}px)`; }
     }
+    placeOpacity(d, barBottom, corners);
+  }
+  // The opacity menu hangs under the top bar at the right, clear of the rail and of anything moved to that corner.
+  function placeOpacity(d, barBottom, corners) {
+    const railBox = el.rail.getBoundingClientRect();
+    const corner = corners.find((c) => c.slot === "tr");
+    let top = barBottom + 14 + (corner ? corner.rect.height + 10 : 0);
+    if (d.rail === "top" && railBox.right > document.documentElement.clientWidth - opacityBox.offsetWidth - 24) top = Math.max(top, railBox.bottom + 10);
+    opacityBox.style.top = `${top}px`;
+    opacityBox.style.right = d.rail === "right" ? `${document.documentElement.clientWidth - railBox.left + 10}px` : "";
+    const below = corners.find((c) => c.slot === "br");
+    const room = window.innerHeight - top - 14 - (below && d.rail !== "right" ? below.rect.height + 10 : 0) - (d.rail === "bottom" ? railBox.height + 10 : 0);
+    opacityBox.style.setProperty("--step", `${Math.min(19, Math.max(12, (room - 90) / OPACITY_STEPS.length))}px`);
   }
   let dockFrame = 0;
   function scheduleDock() {
@@ -3134,6 +3263,8 @@
     Object.values(dockNodes).forEach((node) => watcher.observe(node));
     watcher.observe(document.querySelector(".stage"));
   }
+  opacityReady = true;
+  renderOpacity();
   scheduleDock();
 
   const moveRoot = document.documentElement;
