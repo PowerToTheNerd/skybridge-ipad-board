@@ -50,6 +50,7 @@
     fountain: { label: "Fountain pen", size: 1.9, thinning: 0.8, start: 2, end: 6 },
     ballpoint: { label: "Ballpoint", size: 0.95, thinning: 0.1 },
     pencil: { label: "Pencil", size: 1.5, thinning: 0.35, grain: true },
+    chalk: { label: "Chalk", chalk: true }, // the ordinary pen's line, with a light dry texture
     brush: { label: "Brush pen", size: 3, thinning: 0.9, start: 5, end: 10 },
     calligraphy: { label: "Calligraphy", size: 2.2, chisel: true },
   };
@@ -174,6 +175,62 @@
     grainTiles.set(color, tile);
     return tile;
   }
+  // Chalk: mostly solid, with small dry specks where it skips over the paper's tooth. Finer than the page (three dots to a
+  // unit) so it stays a texture when zoomed in, and fixed to the page so it doesn't swim under the pen.
+  const CHALK_SIZE = 288;
+  const CHALK_FINE = 3;
+  let chalkMask = null;
+  function chalkNoise() {
+    if (chalkMask) return chalkMask;
+    const size = CHALK_SIZE;
+    let seed = 7654321;
+    const next = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+    // Smooth noise that repeats at the tile's edge, at three sizes.
+    const layer = (cell) => {
+      const n = size / cell;
+      const grid = Array.from({ length: n * n }, next);
+      const ease = (t) => t * t * (3 - 2 * t);
+      return (x, y) => {
+        const i = Math.floor(x / cell), j = Math.floor(y / cell), u = ease(x / cell - i), v = ease(y / cell - j);
+        const at = (a, b) => grid[(a % n) + (b % n) * n];
+        return (at(i, j) * (1 - u) + at(i + 1, j) * u) * (1 - v) + (at(i, j + 1) * (1 - u) + at(i + 1, j + 1) * u) * v;
+      };
+    };
+    const speck = layer(2), other = layer(3), tooth = layer(6), patch = layer(32);
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = size;
+    const c = canvas.getContext("2d");
+    const image = c.createImageData(size, size);
+    for (let y = 0, k = 3; y < size; y += 1) {
+      for (let x = 0; x < size; x += 1, k += 4) {
+        const v = speck(x + y, y + size - x) * 0.36 + other(x, y) * 0.34 + tooth(y + size - x, x + y) * 0.3 + (patch(x, y) - 0.5) * 0.16;
+        image.data[k] = Math.round(255 * Math.max(0.22, Math.min(0.96, 0.3 + (v - 0.27) * 4.6)));
+      }
+    }
+    c.putImageData(image, 0, 0);
+    chalkMask = canvas;
+    return canvas;
+  }
+  const chalkTiles = new Map();
+  function chalkFill(target) {
+    const color = typeof target.fillStyle === "string" ? target.fillStyle : "#000";
+    let tile = chalkTiles.get(color);
+    if (!tile) {
+      tile = document.createElement("canvas");
+      tile.width = tile.height = CHALK_SIZE;
+      const c = tile.getContext("2d");
+      c.fillStyle = color;
+      c.fillRect(0, 0, CHALK_SIZE, CHALK_SIZE);
+      c.globalCompositeOperation = "destination-in";
+      c.drawImage(chalkNoise(), 0, 0);
+      if (chalkTiles.size > 24) chalkTiles.clear();
+      chalkTiles.set(color, tile);
+    }
+    const pattern = target.createPattern?.(tile, "repeat");
+    if (!pattern) return;
+    pattern.setTransform?.(new DOMMatrix([1 / CHALK_FINE, 0, 0, 1 / CHALK_FINE, 0, 0]));
+    target.fillStyle = pattern;
+  }
   function grainFill(target) {
     const color = typeof target.fillStyle === "string" ? target.fillStyle : "#000";
     const pattern = target.createPattern?.(grainTile(color), "repeat");
@@ -196,15 +253,141 @@
     };
   }
 
+  // ---- Ready-made figures: stroke.fig names one, and its two points are the corners of its box ----
+  // Each is drawn as lines and letters on its own w x h sheet, then scaled evenly to fit the box, so it never stretches and
+  // stays sharp at any size. One colour throughout: the grid is the same colour, fainter.
+  const FONT = '"Virgil", "Segoe Print", "Comic Sans MS", cursive';
+  const FAINT = 0.24;
+  // small: a picture for the menu, with bolder lines and no small lettering.
+  function sheet(c, small = false) {
+    const alpha = c.globalAlpha;
+    const drawn = (a, width, draw) => { c.globalAlpha = alpha * (small ? Math.min(1, a * 1.4) : a); c.lineWidth = small ? width * 2.2 : width; c.beginPath(); draw(); c.stroke(); c.globalAlpha = alpha; };
+    const s = {
+      line: (x0, y0, x1, y1, width = 1.6, a = 1) => drawn(a, width, () => { c.moveTo(x0, y0); c.lineTo(x1, y1); }),
+      circle: (x, y, r, width = 1.6, a = 1) => drawn(a, width, () => c.arc(x, y, r, 0, Math.PI * 2)),
+      curve: (at, from, to, width = 3, steps = 240) => drawn(1, width, () => {
+        for (let i = 0; i <= steps; i += 1) { const [x, y] = at(from + (to - from) * i / steps); if (i) c.lineTo(x, y); else c.moveTo(x, y); }
+      }),
+      dot: (x, y, r = 3.4) => { c.beginPath(); c.arc(x, y, small ? r * 2.4 : r, 0, Math.PI * 2); c.fill(); },
+      text: (words, x, y, size = 14, align = "center", a = 1) => {
+        if (small && size < 30) return;
+        c.globalAlpha = alpha * a;
+        c.font = `${size}px ${FONT}`;
+        c.textAlign = align;
+        c.textBaseline = "middle";
+        c.fillText(words, x, y);
+        c.globalAlpha = alpha;
+      },
+      // A line with an open head at its far end, and at the near end too if both is set.
+      axis: (x0, y0, x1, y1, both = true) => {
+        s.line(x0, y0, x1, y1, 2);
+        const head = (x, y, turn) => drawn(1, 2, () => {
+          for (const side of [2.6, -2.6]) { c.moveTo(x + 9 * Math.cos(turn + side), y + 9 * Math.sin(turn + side)); c.lineTo(x, y); }
+        });
+        const turn = Math.atan2(y1 - y0, x1 - x0);
+        head(x1, y1, turn);
+        if (both) head(x0, y0, turn + Math.PI);
+      },
+    };
+    return s;
+  }
+  const minus = (n) => String(n).replace("-", "\u2212");
+  function plane(s, numbers, aside = []) {
+    const at = (n) => 210 + n * 34;
+    for (let n = -5; n <= 5; n += 1) if (n) { s.line(at(n), at(-5), at(n), at(5), 1, FAINT); s.line(at(-5), at(n), at(5), at(n), 1, FAINT); }
+    s.axis(at(-5) - 20, 210, at(5) + 20, 210);
+    s.axis(210, at(5) + 20, 210, at(-5) - 20);
+    s.text("x", at(5) + 26, 192, 17);
+    s.text("y", 226, at(-5) - 21, 17);
+    if (numbers) for (let n = -5; n <= 5; n += 1) if (n) { s.text(minus(n), at(n) + (aside.includes(n) ? 9 * Math.sign(n) : 0), 224, 12, "center", 0.8); s.text(minus(n), aside.length && n === -4 ? 194 : 201, at(-n), 12, "right", 0.8); }
+    return at;
+  }
+  function rings(s, size, labels) {
+    for (let i = 1; i <= 5; i += 1) s.circle(210, 210, size * i, i === 5 ? 1.6 : 1, i === 5 ? 0.7 : FAINT + 0.04);
+    for (let d = 0; d < 360; d += 15) {
+      if (d % 90 === 0) continue;
+      const t = d * Math.PI / 180, from = d % 30 ? size : 0;
+      s.line(210 + from * Math.cos(t), 210 - from * Math.sin(t), 210 + size * 5 * Math.cos(t), 210 - size * 5 * Math.sin(t), 1, d % 30 ? 0.14 : FAINT + 0.04);
+    }
+    const r = size * 5;
+    s.line(210 - r, 210, 210 + r, 210, 1.8);
+    s.line(210, 210 - r, 210, 210 + r, 1.8);
+    if (!labels) return;
+    for (let d = 0; d < 360; d += 30) s.text(`${d}\u00b0`, 210 + (r + 20) * Math.cos(d * Math.PI / 180), 210 - (r + 15) * Math.sin(d * Math.PI / 180), 13);
+    for (let i = 1; i <= 4; i += 1) s.text(String(i), 210 + size * i - 6, 220, 11, "center", 0.8);
+  }
+  const UNIT = [[0, "0", "(1, 0)"], [30, "\u03c0/6", "(\u221a3/2, 1/2)"], [45, "\u03c0/4", "(\u221a2/2, \u221a2/2)"], [60, "\u03c0/3", "(1/2, \u221a3/2)"], [90, "\u03c0/2", "(0, 1)"],
+    [120, "2\u03c0/3", "(\u22121/2, \u221a3/2)"], [135, "3\u03c0/4", "(\u2212\u221a2/2, \u221a2/2)"], [150, "5\u03c0/6", "(\u2212\u221a3/2, 1/2)"], [180, "\u03c0", "(\u22121, 0)"],
+    [210, "7\u03c0/6", "(\u2212\u221a3/2, \u22121/2)"], [225, "5\u03c0/4", "(\u2212\u221a2/2, \u2212\u221a2/2)"], [240, "4\u03c0/3", "(\u22121/2, \u2212\u221a3/2)"], [270, "3\u03c0/2", "(0, \u22121)"],
+    [300, "5\u03c0/3", "(1/2, \u2212\u221a3/2)"], [315, "7\u03c0/4", "(\u221a2/2, \u2212\u221a2/2)"], [330, "11\u03c0/6", "(\u221a3/2, \u22121/2)"]];
+  function unitCircle(s, filled) {
+    const cx = 330, cy = 260, r = 200;
+    s.axis(cx - r - 26, cy, cx + r + 26, cy);
+    s.axis(cx, cy + r + 26, cx, cy - r - 26);
+    for (const [d, radians, point] of UNIT) {
+      const t = d * Math.PI / 180, cos = Math.cos(t), sin = Math.sin(t), square = d % 90 === 0;
+      if (!square) s.line(cx, cy, cx + r * cos, cy - r * sin, 1, FAINT + 0.08);
+      s.dot(cx + r * cos, cy - r * sin);
+      const side = square ? (d % 180 ? "left" : (cos > 0 ? "left" : "right")) : (cos > 0 ? "left" : "right");
+      const px = cx + (r + 11) * cos + (d % 180 === 90 ? 12 : 0), py = cy - (r + 13) * sin - (d % 180 === 0 ? 14 : 0);
+      s.text(filled ? point : "(      ,      )", px, py, filled ? 13 : 14, side, filled ? 1 : 0.7);
+      if (filled) {
+        s.text(`${d}\u00b0`, cx + r * 0.6 * cos + (d % 180 === 90 ? 17 : 0), cy - r * 0.6 * sin - (d % 180 === 0 ? 10 : 0), 12, "center", 0.85);
+        s.text(radians, cx + r * 0.82 * cos + (d === 270 ? 21 : d === 90 ? 17 : 0), cy - r * 0.82 * sin - (d % 180 === 0 ? 11 : 0), 13);
+      }
+    }
+    s.circle(cx, cy, r, 2.4);
+  }
+  const FIGURES = {
+    plane: { label: "Empty graph", w: 420, h: 420, draw: (s) => plane(s, false) },
+    graph: { label: "Numbered graph", w: 420, h: 420, draw: (s) => plane(s, true), small: (s) => { s.text("5", 350, 256, 50); s.text("5", 170, 62, 50); } },
+    parabola: { label: "Sample graph", w: 420, h: 420, draw: (s) => {
+      const at = plane(s, true, [-2, 2]); // the crossings keep their numbers clear of the dots
+      s.curve((x) => [at(x), at(4 - x * x)], -3, 3);
+      for (const [x, y] of [[-2, 0], [2, 0], [0, -4]]) s.dot(at(x), at(-y), 4.5);
+      s.text("y = x\u00b2 \u2212 4", 14, 16, 17, "left");
+    } },
+    numberline: { label: "Number line", w: 520, h: 64, draw: (s) => {
+      s.axis(8, 24, 512, 24);
+      for (let n = -5; n <= 5; n += 1) { s.line(260 + n * 45, 16, 260 + n * 45, 32, 1.8); s.text(minus(n), 260 + n * 45, 48, 15); }
+    } },
+    polar: { label: "Polar grid", w: 420, h: 420, draw: (s) => rings(s, 34, true) },
+    rose: { label: "Sample polar", w: 420, h: 420, draw: (s) => {
+      rings(s, 34, true);
+      s.curve((t) => { const r = 170 * Math.cos(2 * t); return [210 + r * Math.cos(t), 210 - r * Math.sin(t)]; }, 0, Math.PI * 2, 3, 480);
+      s.text("r = 5 cos 2\u03b8", 8, 16, 17, "left");
+    } },
+    unitblank: { label: "Empty unit circle", w: 660, h: 520, draw: (s) => unitCircle(s, false) },
+    unit: { label: "Unit circle", w: 660, h: 520, draw: (s) => unitCircle(s, true), small: (s) => { s.text("\u03c0/2", 410, 24, 56); s.text("0", 592, 212, 56); s.text("\u03c0", 66, 212, 56); } },
+  };
+  function figure(target, stroke, scale) {
+    const item = Object.prototype.hasOwnProperty.call(FIGURES, stroke.fig) ? FIGURES[stroke.fig] : null;
+    if (!item || stroke.points.length < 2) return false;
+    const [[ax, ay], [bx, by]] = stroke.points;
+    const w = Math.abs(bx - ax) * scale, h = Math.abs(by - ay) * scale, k = Math.min(w / item.w, h / item.h);
+    target.save();
+    target.translate(Math.min(ax, bx) * scale + (w - item.w * k) / 2, Math.min(ay, by) * scale + (h - item.h * k) / 2);
+    target.scale(k, k);
+    target.strokeStyle = target.fillStyle;
+    target.lineCap = target.lineJoin = "round";
+    const s = sheet(target, stroke.small);
+    item.draw(s);
+    if (stroke.small) item.small?.(s);
+    target.restore();
+    return true;
+  }
+
   function fill(target, stroke, scale = 1) {
     if (stroke.area) return areaFill(target, stroke, scale);
     if (stroke.hl) return marker(target, stroke, scale);
     // A see-through pen (stroke.op, 0.1 to 0.9; none is solid). The stroke is one filled shape, so it never darkens where it crosses itself.
     if (stroke.op > 0 && stroke.op < 1) target.globalAlpha *= stroke.op;
+    if (stroke.fig) return figure(target, stroke, scale);
     const freehand = window.PerfectFreehand;
     if (!freehand) return false;
     const nib = nibOf(stroke);
     if (nib?.grain) grainFill(target);
+    if (nib?.chalk) chalkFill(target);
     if (outlines && scale === 1 && stroke.done !== false && stroke.points.length >= 1) {
       const path = cachedPath(stroke, stroke.points, freehand);
       if (!path) return false;
@@ -645,7 +828,7 @@
   const FILL_MARGIN = 24; // free space kept around the ink, so a fill that escapes reaches the edge and is refused
 
   // Whether a stroke is a wall for the bucket: the student's own ink (not text, photos, help, pinned problems or other fills).
-  const isBarrier = (stroke) => !stroke.eraser && !stroke.hl && !stroke.area && !stroke.img && !stroke.text && !stroke.rich
+  const isBarrier = (stroke) => !stroke.eraser && !stroke.hl && !stroke.area && !stroke.img && !stroke.text && !stroke.rich && !stroke.fig
     && !stroke.help && !stroke.pin && stroke.points && stroke.points.length > 0;
 
   // Fills the region around `at`, treating every stroke as a wall. Returns { points } (outline rings, each starting with a
@@ -1027,14 +1210,14 @@
     const fills = [];
     const hits = list.filter((stroke, index) => {
       if (stroke.eraser || stroke.img || stroke.pin || !stroke.points.length) return false;
-      const reach = radius + (stroke.text || stroke.rich || stroke.area ? 0 : (stroke.width || 0) / 2);
+      const reach = radius + (stroke.text || stroke.rich || stroke.fig || stroke.area ? 0 : (stroke.width || 0) / 2);
       const box = bounds(stroke.points, reach);
       if (box[0] > x1 + radius || box[2] < x0 - radius || box[1] > y1 + radius || box[3] < y0 - radius) return false;
       if (stroke.area) {
         if (tap && inside(path[0], stroke.points)) fills.push(stroke);
         return false;
       }
-      if (stroke.text || stroke.rich) {
+      if (stroke.text || stroke.rich || stroke.fig) {
         // Typed text is its box, not the line between the box's two corners.
         const [left, top, right, bottom] = bounds(stroke.points, radius);
         return resample(path.length > 1 ? path : [path[0], path[0]], 4).some(([x, y]) => x >= left && x <= right && y >= top && y <= bottom);
@@ -1061,5 +1244,5 @@
     return on;
   }
 
-  window.SkybridgeInk = { fill, snap, snapKind, adjust, regionAt, hold, PALETTE, colorOn, penColorOn, paperOf, isHex, layered, scribble, crossed, rubbed, inside, bounds, NIBS, setSmoothing, tidy, DEFAULT_SMOOTHING };
+  window.SkybridgeInk = { fill, snap, snapKind, adjust, regionAt, hold, PALETTE, colorOn, penColorOn, paperOf, isHex, layered, FIGURES, scribble, crossed, rubbed, inside, bounds, NIBS, setSmoothing, tidy, DEFAULT_SMOOTHING };
 })();

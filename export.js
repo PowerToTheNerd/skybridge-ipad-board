@@ -374,6 +374,9 @@
     let source = canvas;
     let data = canvas.toDataURL("image/png");
     while (data.length > MAX_PREVIEW && source.width > 800) {
+      // A paper with a picture on it stays sharp as a JPEG at full size, rather than as a smaller PNG.
+      const photo = source.toDataURL("image/jpeg", 0.95);
+      if (photo.length <= MAX_PREVIEW) return { data: photo, width: source.width, height: source.height };
       const smaller = makeCanvas(source.width * 0.75, source.height * 0.75);
       const ctx = smaller.getContext("2d");
       ctx.imageSmoothingQuality = "high";

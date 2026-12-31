@@ -393,3 +393,12 @@ html, body { font-family: var(--ui-font); }
 .opacity-slider:focus-visible { outline: 2px solid rgba(var(--acc-rgb), 0.75); outline-offset: -2px; }
 .opacity-slider i { position: absolute; left: 3px; right: 3px; top: calc(var(--at, 0) * var(--step, 19px)); height: var(--step, 19px); border-radius: 9px; box-shadow: inset 0 0 0 2.5px var(--accent), 0 0 0 1.5px var(--lo); pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .opacity-fold, .opacity-head svg { transition: none; } }
+
+/* Ready-made figures: tap one to place it. */
+.settings.fig-sheet { width: min(318px, calc(100vw - 24px)); }
+.fig-list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.fig-tile { display: grid; justify-items: center; gap: 4px; padding: 10px 6px 9px; border: 0; border-radius: 13px; background: var(--well); color: var(--text); font: inherit; font-size: 13px; }
+.fig-tile canvas { width: 124px; height: 96px; }
+.fig-tile:active { background: var(--well-2); }
+/* The selection's own bar takes the right edge while something is selected. */
+:root:has(#lassoBox:not([hidden])) #opacity { display: none; }

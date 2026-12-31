@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="skybridge-hosted" content="1">
-  <meta name="skybridge-build" content="2026.12.31-papers">
+  <meta name="skybridge-build" content="2026.12.31-chalk-figures">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -116,6 +116,9 @@
     </button>
     <button type="button" class="tool icon" id="imageBtn" aria-label="Add a photo" title="Add a photo: from Photos, Files or the camera. You can also paste or drop one.">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5" /><circle cx="9" cy="10" r="1.6" /><path d="m4 17 5-4.5 3.5 3 3-2.5 4.5 4" /></svg>
+    </button>
+    <button type="button" class="tool icon" id="figBtn" aria-expanded="false" aria-controls="figSheet" aria-label="Figures" title="Figures: ready-made graphs, polar grids and unit circles">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 4v15.5H20" /><path d="M7 15.5c3.5 0 4-9 7-9 2 0 2.500 3 4.500 3" /></svg>
     </button>
     <span class="sep" aria-hidden="true"></span>
     <button type="button" class="tool icon" id="helpBtn" aria-pressed="false" aria-label="Help sheets" title="Help sheets: linear algebra reference, beside your work">
@@ -585,6 +588,10 @@
   <section class="settings nib-sheet" id="nibSheet" role="dialog" aria-label="Pen type" hidden>
     <div class="nib-list" id="nibList" role="radiogroup" aria-label="Pen type"></div>
     <p class="setting-hint">Each pen type remembers its own thickness and colour.</p>
+  </section>
+
+  <section class="settings nib-sheet fig-sheet" id="figSheet" role="dialog" aria-label="Figures" hidden>
+    <div class="fig-list" id="figList"></div>
   </section>
 
   <section class="settings color-sheet" id="colorSheet" role="dialog" aria-label="Pen colours" hidden>

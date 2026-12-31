@@ -47,3 +47,9 @@ run("a stroke with no nib is cached the same way as before, and a changed nib re
   Ink.fill(t, a);
   assert.equal(t.fills, 2);
 });
+run("the PC server knows every pen type and every figure", () => {
+  const server = fs.readFileSync(require.resolve("../../backend/ipad_board.py"), "utf8");
+  const names = (list) => [...server.match(new RegExp(`^${list} = \\((.*?)\\)`, "ms"))[1].matchAll(/"(\w+)"/g)].map((m) => m[1]).sort();
+  assert.deepEqual(names("FIGURES"), Object.keys(Ink.FIGURES).sort());
+  assert.deepEqual(names("PEN_NIBS"), Object.keys(Ink.NIBS).sort());
+});

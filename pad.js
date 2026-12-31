@@ -534,7 +534,7 @@
     return box;
   }
   function onScreen(stroke, seen) {
-    if (stroke.text || stroke.rich || stroke.img) return true;
+    if (stroke.text || stroke.rich || stroke.img || stroke.fig) return true;
     if (!stroke.points?.length) return true;
     const box = boxOf(stroke);
     const reach = (stroke.width || 3) * 3 + 8;
@@ -2219,6 +2219,7 @@
     const open = el.colorSheet.hidden;
     if (open) {
       el.nibSheet.hidden = true;
+      document.getElementById("figSheet").hidden = true;
       el.nibBtn.setAttribute("aria-expanded", "false");
       setSettingsOpen(false);
       document.getElementById("exportSheet").hidden = true;
@@ -3757,7 +3758,7 @@
 
   // Ink (not typed text or a photo) can be stretched on its own width or height from the side handles, and clean shapes
   // (a snapped box, circle or triangle) also from the corners; handwriting keeps its proportions at the corners.
-  const stretchable = () => lasso.selected.length > 0 && lasso.selected.every((stroke) => !stroke.text && !stroke.rich && !stroke.img && !stroke.eraser);
+  const stretchable = () => lasso.selected.length > 0 && lasso.selected.every((stroke) => !stroke.text && !stroke.rich && !stroke.img && !stroke.fig && !stroke.eraser);
   // Dimensions (width and height on their own) or Scale (proportional): the Resize buttons in the selection bar choose, and the
   // choice is remembered. Until one is chosen, clean shapes start in Dimensions and handwriting in Scale. Photos always scale.
   const resizeMode = () => settings.resize || (lasso.selected.every((stroke) => stroke.clean) ? "dimension" : "scale");
@@ -3778,7 +3779,7 @@
   function lineEnds(stroke) {
     const pts = stroke.points;
     // A photo, like typed text, keeps two points that are the corners of its box, not the ends of a line.
-    if (stroke.eraser || stroke.text || stroke.rich || stroke.img || pts.length < 2) return null;
+    if (stroke.eraser || stroke.text || stroke.rich || stroke.img || stroke.fig || pts.length < 2) return null;
     const a = pts[0];
     const b = pts[pts.length - 1];
     const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -3851,7 +3852,7 @@
     for (let i = strokes.length - 1; i >= 0; i -= 1) {
       const stroke = strokes[i];
       if (stroke.eraser || live.has(stroke.id) || stroke.points.length < 2) continue;
-      if (stroke.text || stroke.rich) {
+      if (stroke.text || stroke.rich || stroke.fig) {
         const [[ax, ay], [bx, by]] = stroke.points;
         if (point[0] >= Math.min(ax, bx) - reach && point[0] <= Math.max(ax, bx) + reach && point[1] >= Math.min(ay, by) - reach && point[1] <= Math.max(ay, by) + reach) return stroke;
         continue;
@@ -3996,7 +3997,7 @@
         // Nothing of a stroke wholly outside the loop's box can be inside the loop.
         const own = boxOf(stroke);
         if (own.x0 > box[2] || own.x1 < box[0] || own.y0 > box[3] || own.y1 < box[1]) return false;
-        if (stroke.text || stroke.rich || stroke.img) {
+        if (stroke.text || stroke.rich || stroke.img || stroke.fig) {
           const [[ax, ay], [bx, by]] = stroke.points;
           const spots = [[ax, ay], [bx, by], [(ax + bx) / 2, (ay + by) / 2]];
           return spots.filter((spot) => Ink().inside(spot, path)).length >= 2;
@@ -4104,7 +4105,7 @@
   const sweep = { found: [], whole: false };
   const SHAPE_NAMES = { line: "line", bracket: "bracket", circle: "circle", ellipse: "oval", rectangle: "box", square: "square", triangle: "triangle", arrow: "arrow" };
 
-  const shapeable = (stroke) => !stroke.eraser && !stroke.hl && !stroke.img && !stroke.text && !stroke.rich && !stroke.pin && !stroke.help && !stroke.clean
+  const shapeable = (stroke) => !stroke.eraser && !stroke.hl && !stroke.img && !stroke.text && !stroke.rich && !stroke.fig && !stroke.pin && !stroke.help && !stroke.clean
     && stroke.points.length >= 4 && !live.has(stroke.id);
 
   // The strokes that are shapes, each with its clean version: [{ id, kind, was, points }].
@@ -4261,7 +4262,7 @@
   }
   // Selection sidebar, Line section: thinner, thicker, or the pen's own width for the selected ink.
   const PEN_WIDTHS = [1, 1.6, 2.6, 4, 6, 9, 13];
-  const lineSelected = () => lasso.selected.filter((stroke) => !stroke.text && !stroke.rich && !stroke.img && !stroke.eraser && !stroke.hl);
+  const lineSelected = () => lasso.selected.filter((stroke) => !stroke.text && !stroke.rich && !stroke.img && !stroke.fig && !stroke.eraser && !stroke.hl);
   function renderLineTools() {
     el.lassoLineTools.hidden = !lineSelected().length;
   }
@@ -4617,7 +4618,7 @@
   const SNAP_STEP = 15; // degrees
   const SNAP_REACH = 4; // how close counts as "on" a step
   let rotateSnap = storage("get", "skybridge.rotateSnap") !== "off";
-  const turnable = (stroke) => !stroke.img && !stroke.text && !stroke.rich;
+  const turnable = (stroke) => !stroke.img && !stroke.text && !stroke.rich && !stroke.fig;
 
   // Points turned by `radians` (clockwise on screen) around (cx, cy).
   function turnPoints(points, cx, cy, radians) {
@@ -6278,7 +6279,7 @@
     }
     const drawn = list.filter((stroke) => !stroke.img);
     for (const stroke of window.SkybridgeInk?.layered ? window.SkybridgeInk.layered(drawn) : drawn) {
-      drawStroke(ink, stroke.width < thinnest && !stroke.text && !stroke.rich && !stroke.hl ? { ...stroke, width: thinnest } : stroke);
+      drawStroke(ink, stroke.width < thinnest && !stroke.text && !stroke.rich && !stroke.fig && !stroke.hl ? { ...stroke, width: thinnest } : stroke);
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(layer, 0, 0);
@@ -7328,6 +7329,68 @@
     schedulePaint();
     toast(opts.help ? "Help sheet pinned. Move it, then Lock it to write over it. It isn't sent or exported." : "Photo added. Move it, then tap Lock to write over it.", { label: "Undo", run: undoAction });
   }
+  // ---- Ready-made figures (inkstroke.js FIGURES): tap one and it lands in the middle, selected, to move and resize ----
+  const figSheet = document.getElementById("figSheet");
+  const figBtn = document.getElementById("figBtn");
+  const setFigures = (open) => {
+    if (open) {
+      setSettingsOpen(false);
+      document.getElementById("exportSheet").hidden = true;
+      paintFigures();
+    }
+    figSheet.hidden = !open;
+    figBtn.setAttribute("aria-expanded", String(open));
+  };
+  function addFigure(name) {
+    const item = window.SkybridgeInk.FIGURES[name];
+    if (settings.layout === "gemini") { // the figure goes on your board, so show it
+      settings.layout = "mine";
+      saveSettings();
+      renderLayout();
+    }
+    const rect = el.canvas.getBoundingClientRect();
+    const vw = rect.width / view.zoom, vh = rect.height / view.zoom;
+    const k = Math.min((vw * 0.5) / item.w, (vh * 0.56) / item.h);
+    const w = Math.round(item.w * k), h = Math.round(item.h * k);
+    const x = Math.round(view.x + (vw - w) / 2), y = Math.round(view.y + (vh - h) / 2);
+    const made = { id: newId(), color: pen === "eraser" ? "ink" : pen, eraser: false, hl: false, width: 2, sim: false, clean: true, fig: name, points: [[x, y], [x + w, y + h]] };
+    const placed = { s: made, i: strokes.length };
+    boards.mine.put([placed]);
+    record("mine", [], [placed]);
+    lastBoard = "mine";
+    setFigures(false);
+    lasso.selected = strokes.filter((stroke) => stroke.id === made.id);
+    document.fonts?.load("16px Virgil").then(() => { rebuildBase(); schedulePaint(); });
+    rebuildBase();
+    positionLasso();
+    schedulePaint();
+  }
+  function paintFigures() {
+    const ratioNow = window.devicePixelRatio || 1;
+    figSheet.querySelectorAll("canvas").forEach((canvas) => {
+      const item = window.SkybridgeInk.FIGURES[canvas.dataset.fig];
+      canvas.width = 124 * ratioNow;
+      canvas.height = 96 * ratioNow;
+      const c = canvas.getContext("2d");
+      c.scale(ratioNow, ratioNow);
+      c.fillStyle = getComputedStyle(figSheet).color;
+      window.SkybridgeInk.fill(c, { fig: canvas.dataset.fig, small: true, points: [[4, 4], [120, 92]] });
+    });
+  }
+  for (const [name, item] of Object.entries(window.SkybridgeInk?.FIGURES || {})) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "fig-tile";
+    button.innerHTML = '<canvas aria-hidden="true"></canvas><span></span>';
+    button.querySelector("canvas").dataset.fig = name;
+    button.querySelector("span").textContent = item.label;
+    button.addEventListener("click", () => addFigure(name));
+    document.getElementById("figList").append(button);
+  }
+  figBtn.addEventListener("click", () => setFigures(figSheet.hidden));
+  // A page opened with a figure on it can be drawn before the handwriting font is here.
+  document.fonts?.load("16px Virgil").then(() => { if (strokes.some((stroke) => stroke.fig)) { rebuildBase(); schedulePaint(); } }, () => {});
+
   async function addPhotos(files) {
     const pictures = [...files].filter((file) => /^image\//.test(file.type) || /\.(jpe?g|png|heic|heif|webp|gif)$/i.test(file.name || ""));
     if (!pictures.length) return;
